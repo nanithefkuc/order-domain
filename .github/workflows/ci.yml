@@ -1,0 +1,272 @@
+name: CI
+
+on:
+  push:
+    branches: [main, v0]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  check:
+    name: lint, doc, deps, test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - uses: Swatinem/rust-cache@v2
+      - run: just validate lint
+      - run: just validate deps
+      - run: just validate doc
+      - run: just validate features
+
+  api:
+    name: stable public surface
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-09-30
+          targets: aarch64-unknown-linux-gnu,wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-public-api@0.52.0
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - run: just validate api
+
+  cross:
+    name: cross-compile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-gnu, wasm32-unknown-unknown
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - uses: Swatinem/rust-cache@v2
+      - run: just validate cross
+
+  msrv:
+    name: minimum supported rust version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.93"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - uses: Swatinem/rust-cache@v2
+      - run: just validate msrv
+
+  deps:
+    name: dependency tree shape
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: default features carry exactly fgf, gfm, and poly-ring
+        run: |
+          cargo tree --depth 1 -e normal --prefix none --format '{p}' \
+            | tail -n +2 | awk '{print $1}' | LC_ALL=C sort > deps.txt
+          diff <(printf '%s\n' fgf gfm poly-ring) deps.txt
+      - name: no-default-features carries exactly fgf, gfm, and poly-ring
+        run: |
+          cargo tree --depth 1 -e normal --no-default-features --prefix none --format '{p}' \
+            | tail -n +2 | awk '{print $1}' | LC_ALL=C sort > deps-core.txt
+          diff <(printf '%s\n' fgf gfm poly-ring) deps-core.txt
+
+  backends:
+    name: forced backend panel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-nextest@0.9.148
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          cargo nextest run --no-run --all-features
+          for backend in v3_gfni_crypto v3 v2 scalar; do
+            echo "── SIMD_BACKEND=${backend}"
+            SIMD_BACKEND="${backend}" cargo nextest run --all-features
+          done
+          cargo test --doc --all-features
+
+  coverage-shard:
+    name: coverage shard ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [native, v3_gfni_crypto]
+    env:
+      SDE_URL: https://downloadmirror.intel.com/924984/sde-external-10.13.1-2026-07-28-lin.tar.xz
+      SDE_SHA256: 94e97d623fec54385686e1e7ba65ebc9941748c05ee451423948334892bf2b50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: cov-1.99.1
+          workspaces: |
+            . -> target
+            . -> target/llvm-cov-target
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-llvm-cov@0.9.0,cargo-nextest@0.9.148
+      - name: runner CPU
+        run: |
+          lscpu | grep 'Model name' || true
+          for flag in avx2 gfni vaes avx512f avx512bw avx512vl; do
+            if grep -qw "$flag" /proc/cpuinfo; then echo "$flag: yes"; else echo "$flag: no"; fi
+          done
+      - name: probe native tier
+        id: probe
+        if: matrix.shard != 'native'
+        run: |
+          probe=(--test backend)
+          if [ -f tests/tiers.rs ] && [ ! -f tests/backend.rs ]; then probe=(--test tiers); fi
+          if SIMD_BACKEND=${{ matrix.shard }} ORDER_DOMAIN_REQUIRE_TIER=${{ matrix.shard }} \
+            just test --locked "${probe[@]}" -- --nocapture; then
+            echo "need_sde=false" >> "$GITHUB_OUTPUT"
+            echo "tier ${{ matrix.shard }} executes natively on this runner; skipping Intel SDE"
+          else
+            echo "need_sde=true" >> "$GITHUB_OUTPUT"
+            echo "tier ${{ matrix.shard }} requires Intel SDE emulation on this runner"
+          fi
+      - name: cache Intel SDE
+        if: matrix.shard != 'native' && steps.probe.outputs.need_sde == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/sde
+          key: intel-sde-${{ env.SDE_SHA256 }}
+      - name: install Intel SDE
+        if: matrix.shard != 'native' && steps.probe.outputs.need_sde == 'true'
+        run: |
+          if [ ! -x "$RUNNER_TEMP/sde/sde64" ]; then
+            mkdir -p "$RUNNER_TEMP/sde"
+            curl -sSfL --retry 5 --retry-all-errors "$SDE_URL" -o "$RUNNER_TEMP/sde.tar.xz"
+            echo "$SDE_SHA256  $RUNNER_TEMP/sde.tar.xz" | sha256sum -c -
+            tar -xJf "$RUNNER_TEMP/sde.tar.xz" -C "$RUNNER_TEMP/sde" --strip-components=1
+            rm -f "$RUNNER_TEMP/sde.tar.xz"
+          fi
+          echo "SDE_PATH=$RUNNER_TEMP/sde" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=$GITHUB_WORKSPACE/.github/scripts/sde-runner.sh" >> "$GITHUB_ENV"
+      - name: emulated tier executes
+        if: matrix.shard != 'native' && steps.probe.outputs.need_sde == 'true'
+        run: |
+          probe=(--test backend)
+          if [ -f tests/tiers.rs ] && [ ! -f tests/backend.rs ]; then probe=(--test tiers); fi
+          SIMD_BACKEND=${{ matrix.shard }} ORDER_DOMAIN_REQUIRE_TIER=${{ matrix.shard }} \
+            just test --locked "${probe[@]}" -- --nocapture
+      - run: just _cover-shard ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.shard }}
+          path: coverage-${{ matrix.shard }}/
+          if-no-files-found: error
+          retention-days: 3
+
+  cover:
+    name: coverage gate (>=95%)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: coverage-shard
+    if: always()
+    steps:
+      - name: every shard succeeded
+        run: test '${{ needs.coverage-shard.result }}' = success
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: cov-1.99.1
+          workspaces: |
+            . -> target
+            . -> target/llvm-cov-target
+          save-if: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-llvm-cov@0.9.0,cargo-nextest@0.9.148
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-*
+      - run: just _cover-merge
+
+  package:
+    name: package check (MSRV 1.93)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.93"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - uses: Swatinem/rust-cache@v2
+      - run: just validate package
+
+  minimal-versions:
+    name: direct minimal versions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install nightly-2026-09-30 --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: minimal-versions
+      - name: verify declared Cargo.toml floors compile
+        run: |
+          set -euo pipefail
+          rm -f Cargo.lock
+          cargo +nightly-2026-09-30 -Z direct-minimal-versions check --lib --no-default-features
+          cargo +nightly-2026-09-30 -Z direct-minimal-versions check --lib --all-features
+
+  release-preflight:
+    name: release preflight (advisory)
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: audit release-target Issues and open PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_HEAD_REF#release/}"
+          bash scripts/release-preflight.sh "${version}" "${GITHUB_BASE_REF}"

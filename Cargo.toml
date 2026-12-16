@@ -1,0 +1,55 @@
+[package]
+name = "order-domain"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+description = "Order-domain structures over finite fields: numerical semigroups, monomial grids, affine quotients, Feng-Rao bounds, and evaluation tables"
+license = "MIT"
+repository = "https://github.com/nanithefkuc/order-domain"
+readme = "README.md"
+keywords = ["algebraic-geometry", "grobner", "semigroup", "finite-field", "no-std"]
+categories = ["algorithms", "mathematics", "no-std"]
+include = [
+    "src/**",
+    "benches/**",
+    "tests/**",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/BENCHMARKS.md",
+    "/LICENSE",
+]
+
+[features]
+default = ["std", "simd"]
+std = ["fgf/std", "gfm/std", "poly-ring/std"]
+simd = ["std", "fgf/simd", "gfm/simd", "poly-ring/simd"]
+simd512 = ["simd", "fgf/simd512", "gfm/simd512", "poly-ring/simd512"]
+# Unstable implementation APIs for differential tests and benchmarking.
+# This feature changes reachability only and carries no compatibility promise.
+internals = []
+
+[dependencies]
+fgf = { version = "4.5.0", default-features = false, features = ["alloc"] }
+gfm = { version = "2.2.4", default-features = false }
+poly-ring = { version = "2.4.0", default-features = false }
+
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[profile.bench]
+lto = "thin"
+codegen-units = 1
+
+[profile.test]
+opt-level = 1
+lto = "off"
+debug = "line-tables-only"
+
+[profile.profiling]
+inherits = "release"
+debug = "full"
+strip = "none"
