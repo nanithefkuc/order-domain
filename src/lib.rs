@@ -9,7 +9,7 @@
 //!   and exact Feng–Rao order distance calculation.
 //! - [`semigroup`] — numerical semigroups [`semigroup::NumericalSemigroup`],
 //!   pairwise [`semigroup::AperyRelations`], and [`semigroup::SemigroupAlgebra`]
-//!   $\mathbb{F}_q[x]$-module tables.
+//!   `Fq[x]`-module tables.
 //! - [`quotient`] — multivariate [`quotient::MonomialGrid`], reduced
 //!   Gröbner bases and FGLM conversion ([`quotient::GroebnerBasis`]), and
 //!   affine quotient reductions ([`quotient::AffineQuotient`]).

@@ -137,7 +137,7 @@ mod tests {
             Error::NotZeroDimensional,
         ];
         for err in cases {
-            assert!(!format!("{err}").is_empty());
+            assert_ne!(format!("{err}"), "");
         }
     }
 }

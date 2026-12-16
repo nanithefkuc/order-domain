@@ -1,0 +1,448 @@
+pub mod order_domain
+pub mod order_domain::bounds
+pub enum order_domain::bounds::OrderKind
+pub order_domain::bounds::OrderKind::WeaklyWellBehaving
+pub order_domain::bounds::OrderKind::WellBehaving
+impl core::clone::Clone for order_domain::bounds::OrderKind
+pub fn order_domain::bounds::OrderKind::clone(&self) -> Self
+impl core::clone::TrivialClone for order_domain::bounds::OrderKind
+impl core::cmp::Eq for order_domain::bounds::OrderKind
+impl core::cmp::PartialEq for order_domain::bounds::OrderKind
+pub fn order_domain::bounds::OrderKind::eq(&self, &Self) -> bool
+impl core::fmt::Debug for order_domain::bounds::OrderKind
+pub fn order_domain::bounds::OrderKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for order_domain::bounds::OrderKind
+pub fn order_domain::bounds::OrderKind::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for order_domain::bounds::OrderKind
+impl core::marker::StructuralPartialEq for order_domain::bounds::OrderKind
+impl core::marker::Freeze for order_domain::bounds::OrderKind
+impl core::marker::Send for order_domain::bounds::OrderKind
+impl core::marker::Sync for order_domain::bounds::OrderKind
+impl core::marker::Unpin for order_domain::bounds::OrderKind
+impl core::marker::UnsafeUnpin for order_domain::bounds::OrderKind
+impl core::panic::unwind_safe::RefUnwindSafe for order_domain::bounds::OrderKind
+impl core::panic::unwind_safe::UnwindSafe for order_domain::bounds::OrderKind
+pub struct order_domain::bounds::CheckMask
+impl order_domain::bounds::CheckMask
+pub fn order_domain::bounds::CheckMask::check_count(&self) -> usize
+pub fn order_domain::bounds::CheckMask::contains(&self, usize) -> bool
+pub fn order_domain::bounds::CheckMask::contiguous(usize) -> core::result::Result<Self, order_domain::error::Error>
+pub const fn order_domain::bounds::CheckMask::empty() -> Self
+pub fn order_domain::bounds::CheckMask::from_indices(usize, &[usize]) -> core::result::Result<Self, order_domain::error::Error>
+pub fn order_domain::bounds::CheckMask::from_mask(&[bool]) -> core::result::Result<Self, order_domain::error::Error>
+pub const fn order_domain::bounds::CheckMask::horizon(&self) -> usize
+pub const fn order_domain::bounds::CheckMask::is_empty(&self) -> bool
+pub fn order_domain::bounds::CheckMask::known_indices(&self) -> &[usize]
+pub fn order_domain::bounds::CheckMask::max_known_index(&self) -> core::option::Option<usize>
+impl core::clone::Clone for order_domain::bounds::CheckMask
+pub fn order_domain::bounds::CheckMask::clone(&self) -> Self
+impl core::cmp::Eq for order_domain::bounds::CheckMask
+pub fn order_domain::bounds::CheckMask::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for order_domain::bounds::CheckMask
+pub fn order_domain::bounds::CheckMask::eq(&self, &Self) -> bool
+impl core::fmt::Debug for order_domain::bounds::CheckMask
+pub fn order_domain::bounds::CheckMask::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for order_domain::bounds::CheckMask
+impl core::marker::Freeze for order_domain::bounds::CheckMask
+impl core::marker::Send for order_domain::bounds::CheckMask
+impl core::marker::Sync for order_domain::bounds::CheckMask
+impl core::marker::Unpin for order_domain::bounds::CheckMask
+impl core::marker::UnsafeUnpin for order_domain::bounds::CheckMask
+impl core::panic::unwind_safe::RefUnwindSafe for order_domain::bounds::CheckMask
+impl core::panic::unwind_safe::UnwindSafe for order_domain::bounds::CheckMask
+pub struct order_domain::bounds::OrderTable<F: fgf::field::Field>
+impl<F: fgf::field::Field> order_domain::bounds::OrderTable<F>
+pub fn order_domain::bounds::OrderTable<F>::cell_expansion(&self, usize, usize) -> (fgf::field::Elem<F>, &[(u32, fgf::field::Elem<F>)])
+pub fn order_domain::bounds::OrderTable<F>::cell_order(&self, usize, usize) -> core::option::Option<usize>
+pub const fn order_domain::bounds::OrderTable<F>::col_count(&self) -> usize
+pub fn order_domain::bounds::OrderTable<F>::feng_rao_distance(&self, &order_domain::bounds::CheckMask) -> usize
+pub fn order_domain::bounds::OrderTable<F>::from_cells(usize, usize, usize, &[core::option::Option<(usize, fgf::field::Elem<F>, &[(u32, fgf::field::Elem<F>)])>], order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub fn order_domain::bounds::OrderTable<F>::from_csr(usize, usize, usize, &[core::option::Option<usize>], &[core::option::Option<fgf::field::Elem<F>>], &[usize], &[(u32, fgf::field::Elem<F>)], order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub fn order_domain::bounds::OrderTable<F>::from_semigroup(&order_domain::semigroup::SemigroupAlgebra<F>, order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub fn order_domain::bounds::OrderTable<F>::from_semigroup_with_shape(&order_domain::semigroup::SemigroupAlgebra<F>, usize, usize, usize, order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub const fn order_domain::bounds::OrderTable<F>::horizon(&self) -> usize
+pub const fn order_domain::bounds::OrderTable<F>::kind(&self) -> order_domain::bounds::OrderKind
+pub fn order_domain::bounds::OrderTable<F>::nu(&self, usize) -> usize
+pub const fn order_domain::bounds::OrderTable<F>::row_count(&self) -> usize
+pub fn order_domain::bounds::OrderTable<F>::stage_cells(&self, usize) -> &[(u32, u32)]
+pub const fn order_domain::bounds::OrderTable<F>::syndrome_horizon(&self) -> usize
+impl<F: fgf::field::FieldBuffer> order_domain::bounds::OrderTable<F>
+pub fn order_domain::bounds::OrderTable<F>::from_quotient<const R: usize>(&order_domain::quotient::AffineQuotient<F, R>, order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub fn order_domain::bounds::OrderTable<F>::from_quotient_with_shape<const R: usize>(&order_domain::quotient::AffineQuotient<F, R>, usize, usize, usize, order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+impl<F: core::clone::Clone + fgf::field::Field> core::clone::Clone for order_domain::bounds::OrderTable<F>
+pub fn order_domain::bounds::OrderTable<F>::clone(&self) -> Self
+impl<F: core::fmt::Debug + fgf::field::Field> core::fmt::Debug for order_domain::bounds::OrderTable<F>
+pub fn order_domain::bounds::OrderTable<F>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<F: fgf::field::Field> core::cmp::Eq for order_domain::bounds::OrderTable<F>
+impl<F: fgf::field::Field> core::cmp::PartialEq for order_domain::bounds::OrderTable<F>
+pub fn order_domain::bounds::OrderTable<F>::eq(&self, &Self) -> bool
+impl<F> core::marker::Freeze for order_domain::bounds::OrderTable<F> where alloc::vec::Vec<fgf::field::Elem<F>>: core::marker::Freeze, alloc::vec::Vec<(u32, fgf::field::Elem<F>)>: core::marker::Freeze
+impl<F> core::marker::Send for order_domain::bounds::OrderTable<F> where alloc::vec::Vec<fgf::field::Elem<F>>: core::marker::Send, alloc::vec::Vec<(u32, fgf::field::Elem<F>)>: core::marker::Send
+impl<F> core::marker::Sync for order_domain::bounds::OrderTable<F> where alloc::vec::Vec<fgf::field::Elem<F>>: core::marker::Sync, alloc::vec::Vec<(u32, fgf::field::Elem<F>)>: core::marker::Sync
+impl<F> core::marker::Unpin for order_domain::bounds::OrderTable<F> where alloc::vec::Vec<fgf::field::Elem<F>>: core::marker::Unpin, alloc::vec::Vec<(u32, fgf::field::Elem<F>)>: core::marker::Unpin
+impl<F> core::marker::UnsafeUnpin for order_domain::bounds::OrderTable<F> where alloc::vec::Vec<fgf::field::Elem<F>>: core::marker::UnsafeUnpin, alloc::vec::Vec<(u32, fgf::field::Elem<F>)>: core::marker::UnsafeUnpin
+impl<F> core::panic::unwind_safe::RefUnwindSafe for order_domain::bounds::OrderTable<F> where alloc::vec::Vec<fgf::field::Elem<F>>: core::panic::unwind_safe::RefUnwindSafe, alloc::vec::Vec<(u32, fgf::field::Elem<F>)>: core::panic::unwind_safe::RefUnwindSafe
+impl<F> core::panic::unwind_safe::UnwindSafe for order_domain::bounds::OrderTable<F> where alloc::vec::Vec<fgf::field::Elem<F>>: core::panic::unwind_safe::UnwindSafe, alloc::vec::Vec<(u32, fgf::field::Elem<F>)>: core::panic::unwind_safe::UnwindSafe
+pub mod order_domain::error
+#[non_exhaustive] pub enum order_domain::error::Error
+pub order_domain::error::Error::GeometryOverflow
+pub order_domain::error::Error::GeometryOverflow::resource: &'static str
+pub order_domain::error::Error::InvalidCheckMask
+pub order_domain::error::Error::InvalidCheckMask::reason: &'static str
+pub order_domain::error::Error::InvalidEvaluationTable
+pub order_domain::error::Error::InvalidEvaluationTable::reason: &'static str
+pub order_domain::error::Error::InvalidOrder
+pub order_domain::error::Error::InvalidOrder::reason: &'static str
+pub order_domain::error::Error::InvalidOrderTable
+pub order_domain::error::Error::InvalidOrderTable::reason: &'static str
+pub order_domain::error::Error::InvalidRelation
+pub order_domain::error::Error::InvalidRelation::reason: &'static str
+pub order_domain::error::Error::InvalidSemigroup
+pub order_domain::error::Error::InvalidSemigroup::reason: &'static str
+pub order_domain::error::Error::NotZeroDimensional
+pub order_domain::error::Error::ReserveFailed
+pub order_domain::error::Error::ReserveFailed::bytes: usize
+pub order_domain::error::Error::ResourceLimit
+pub order_domain::error::Error::ResourceLimit::limit: usize
+pub order_domain::error::Error::ResourceLimit::required: usize
+pub order_domain::error::Error::ResourceLimit::resource: &'static str
+impl core::clone::Clone for order_domain::error::Error
+pub fn order_domain::error::Error::clone(&self) -> Self
+impl core::cmp::Eq for order_domain::error::Error
+pub fn order_domain::error::Error::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for order_domain::error::Error
+pub fn order_domain::error::Error::eq(&self, &Self) -> bool
+impl core::error::Error for order_domain::error::Error
+impl core::fmt::Debug for order_domain::error::Error
+pub fn order_domain::error::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for order_domain::error::Error
+pub fn order_domain::error::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for order_domain::error::Error
+impl core::marker::Freeze for order_domain::error::Error
+impl core::marker::Send for order_domain::error::Error
+impl core::marker::Sync for order_domain::error::Error
+impl core::marker::Unpin for order_domain::error::Error
+impl core::marker::UnsafeUnpin for order_domain::error::Error
+impl core::panic::unwind_safe::RefUnwindSafe for order_domain::error::Error
+impl core::panic::unwind_safe::UnwindSafe for order_domain::error::Error
+pub mod order_domain::eval
+pub struct order_domain::eval::EvaluationTable<F: fgf::field::FieldBuffer>
+impl<F: fgf::field::FieldBuffer> order_domain::eval::EvaluationTable<F>
+pub const fn order_domain::eval::EvaluationTable<F>::basis_count(&self) -> usize
+pub fn order_domain::eval::EvaluationTable<F>::basis_row(&self, usize) -> &[u8]
+pub fn order_domain::eval::EvaluationTable<F>::eval_at(&self, usize, usize) -> fgf::field::Elem<F>
+pub fn order_domain::eval::EvaluationTable<F>::from_affine_points<const R: usize>(&order_domain::quotient::AffineQuotient<F, R>, &[[fgf::field::Elem<F>; R]], order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub fn order_domain::eval::EvaluationTable<F>::from_apery_values(&order_domain::semigroup::SemigroupAlgebra<F>, &[fgf::field::Elem<F>], &[&[fgf::field::Elem<F>]], order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub fn order_domain::eval::EvaluationTable<F>::from_order_table(&order_domain::bounds::OrderTable<F>, &[&[fgf::field::Elem<F>]], order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub fn order_domain::eval::EvaluationTable<F>::from_rows(&[&[fgf::field::Elem<F>]], order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub const fn order_domain::eval::EvaluationTable<F>::pitch_bytes(&self) -> usize
+pub const fn order_domain::eval::EvaluationTable<F>::point_count(&self) -> usize
+pub fn order_domain::eval::EvaluationTable<F>::region(&self) -> &[u8]
+impl<F: fgf::field::FieldBuffer> core::clone::Clone for order_domain::eval::EvaluationTable<F>
+pub fn order_domain::eval::EvaluationTable<F>::clone(&self) -> Self
+impl<F: fgf::field::FieldBuffer> core::cmp::Eq for order_domain::eval::EvaluationTable<F>
+impl<F: fgf::field::FieldBuffer> core::cmp::PartialEq for order_domain::eval::EvaluationTable<F>
+pub fn order_domain::eval::EvaluationTable<F>::eq(&self, &Self) -> bool
+impl<F: fgf::field::FieldBuffer> core::fmt::Debug for order_domain::eval::EvaluationTable<F>
+pub fn order_domain::eval::EvaluationTable<F>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<F> core::marker::Freeze for order_domain::eval::EvaluationTable<F> where core::marker::PhantomData<fn() -> F>: core::marker::Freeze
+impl<F> core::marker::Send for order_domain::eval::EvaluationTable<F> where core::marker::PhantomData<fn() -> F>: core::marker::Send
+impl<F> core::marker::Sync for order_domain::eval::EvaluationTable<F> where core::marker::PhantomData<fn() -> F>: core::marker::Sync
+impl<F> core::marker::Unpin for order_domain::eval::EvaluationTable<F> where core::marker::PhantomData<fn() -> F>: core::marker::Unpin
+impl<F> core::marker::UnsafeUnpin for order_domain::eval::EvaluationTable<F> where core::marker::PhantomData<fn() -> F>: core::marker::UnsafeUnpin
+impl<F> core::panic::unwind_safe::RefUnwindSafe for order_domain::eval::EvaluationTable<F> where core::marker::PhantomData<fn() -> F>: core::panic::unwind_safe::RefUnwindSafe
+impl<F> core::panic::unwind_safe::UnwindSafe for order_domain::eval::EvaluationTable<F> where core::marker::PhantomData<fn() -> F>: core::panic::unwind_safe::UnwindSafe
+pub mod order_domain::params
+pub struct order_domain::params::Limits
+impl order_domain::params::Limits
+pub const fn order_domain::params::Limits::max_horizon(&self) -> usize
+pub const fn order_domain::params::Limits::max_relations(&self) -> usize
+pub const fn order_domain::params::Limits::max_workspace_bytes(&self) -> usize
+pub const fn order_domain::params::Limits::new(usize, usize, usize) -> Self
+pub const fn order_domain::params::Limits::with_max_horizon(self, usize) -> Self
+pub const fn order_domain::params::Limits::with_max_relations(self, usize) -> Self
+pub const fn order_domain::params::Limits::with_max_workspace_bytes(self, usize) -> Self
+impl core::clone::Clone for order_domain::params::Limits
+pub fn order_domain::params::Limits::clone(&self) -> Self
+impl core::clone::TrivialClone for order_domain::params::Limits
+impl core::cmp::Eq for order_domain::params::Limits
+pub fn order_domain::params::Limits::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for order_domain::params::Limits
+pub fn order_domain::params::Limits::eq(&self, &Self) -> bool
+impl core::default::Default for order_domain::params::Limits
+pub fn order_domain::params::Limits::default() -> Self
+impl core::fmt::Debug for order_domain::params::Limits
+pub fn order_domain::params::Limits::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for order_domain::params::Limits
+impl core::marker::StructuralPartialEq for order_domain::params::Limits
+impl core::marker::Freeze for order_domain::params::Limits
+impl core::marker::Send for order_domain::params::Limits
+impl core::marker::Sync for order_domain::params::Limits
+impl core::marker::Unpin for order_domain::params::Limits
+impl core::marker::UnsafeUnpin for order_domain::params::Limits
+impl core::panic::unwind_safe::RefUnwindSafe for order_domain::params::Limits
+impl core::panic::unwind_safe::UnwindSafe for order_domain::params::Limits
+pub const order_domain::params::DEFAULT_MAX_HORIZON: usize
+pub const order_domain::params::DEFAULT_MAX_RELATIONS: usize
+pub const order_domain::params::DEFAULT_MAX_WORKSPACE_BYTES: usize
+pub mod order_domain::quotient
+pub enum order_domain::quotient::Reduction<'a, F: fgf::field::FieldBuffer>
+pub order_domain::quotient::Reduction::LinearCombination(&'a [(u32, fgf::field::Elem<F>)])
+pub order_domain::quotient::Reduction::Monomial(u32, fgf::field::Elem<F>)
+impl<F: fgf::field::FieldBuffer> order_domain::quotient::Reduction<'_, F>
+pub fn order_domain::quotient::Reduction<'_, F>::is_zero(&self) -> bool
+impl<'a, F: core::clone::Clone + fgf::field::FieldBuffer> core::clone::Clone for order_domain::quotient::Reduction<'a, F>
+pub fn order_domain::quotient::Reduction<'a, F>::clone(&self) -> Self
+impl<'a, F: core::cmp::Eq + fgf::field::FieldBuffer> core::cmp::Eq for order_domain::quotient::Reduction<'a, F>
+pub fn order_domain::quotient::Reduction<'a, F>::assert_fields_are_eq(&self)
+impl<'a, F: core::cmp::PartialEq + fgf::field::FieldBuffer> core::cmp::PartialEq for order_domain::quotient::Reduction<'a, F>
+pub fn order_domain::quotient::Reduction<'a, F>::eq(&self, &Self) -> bool
+impl<'a, F: core::cmp::PartialEq + fgf::field::FieldBuffer> core::marker::StructuralPartialEq for order_domain::quotient::Reduction<'a, F>
+impl<'a, F: core::fmt::Debug + fgf::field::FieldBuffer> core::fmt::Debug for order_domain::quotient::Reduction<'a, F>
+pub fn order_domain::quotient::Reduction<'a, F>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a, F: core::marker::Copy + fgf::field::FieldBuffer> core::marker::Copy for order_domain::quotient::Reduction<'a, F>
+impl<'a, F> core::marker::Freeze for order_domain::quotient::Reduction<'a, F> where fgf::field::Elem<F>: core::marker::Freeze, &'a [(u32, fgf::field::Elem<F>)]: core::marker::Freeze
+impl<'a, F> core::marker::Send for order_domain::quotient::Reduction<'a, F> where fgf::field::Elem<F>: core::marker::Send, &'a [(u32, fgf::field::Elem<F>)]: core::marker::Send
+impl<'a, F> core::marker::Sync for order_domain::quotient::Reduction<'a, F> where fgf::field::Elem<F>: core::marker::Sync, &'a [(u32, fgf::field::Elem<F>)]: core::marker::Sync
+impl<'a, F> core::marker::Unpin for order_domain::quotient::Reduction<'a, F> where fgf::field::Elem<F>: core::marker::Unpin, &'a [(u32, fgf::field::Elem<F>)]: core::marker::Unpin
+impl<'a, F> core::marker::UnsafeUnpin for order_domain::quotient::Reduction<'a, F> where fgf::field::Elem<F>: core::marker::UnsafeUnpin, &'a [(u32, fgf::field::Elem<F>)]: core::marker::UnsafeUnpin
+impl<'a, F> core::panic::unwind_safe::RefUnwindSafe for order_domain::quotient::Reduction<'a, F> where fgf::field::Elem<F>: core::panic::unwind_safe::RefUnwindSafe, &'a [(u32, fgf::field::Elem<F>)]: core::panic::unwind_safe::RefUnwindSafe
+impl<'a, F> core::panic::unwind_safe::UnwindSafe for order_domain::quotient::Reduction<'a, F> where fgf::field::Elem<F>: core::panic::unwind_safe::UnwindSafe, &'a [(u32, fgf::field::Elem<F>)]: core::panic::unwind_safe::UnwindSafe
+pub struct order_domain::quotient::AffineQuotient<F: fgf::field::FieldBuffer, const R: usize>
+impl<F: fgf::field::FieldBuffer, const R: usize> order_domain::quotient::AffineQuotient<F, R>
+pub fn order_domain::quotient::AffineQuotient<F, R>::csr_entry_count(&self) -> usize
+pub fn order_domain::quotient::AffineQuotient<F, R>::csr_term_count(&self) -> usize
+pub const fn order_domain::quotient::AffineQuotient<F, R>::field_degree_cap(&self) -> core::option::Option<usize>
+pub fn order_domain::quotient::AffineQuotient<F, R>::field_equations(poly_ring::poly::monomial::MonomialOrder<R>, order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub fn order_domain::quotient::AffineQuotient<F, R>::from_groebner(order_domain::quotient::GroebnerBasis<F, R>, order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub fn order_domain::quotient::AffineQuotient<F, R>::from_groebner_with_frontier(order_domain::quotient::GroebnerBasis<F, R>, &[poly_ring::poly::monomial::MultiIndex<R>], order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub fn order_domain::quotient::AffineQuotient<F, R>::frontier_exponents(&self) -> &[poly_ring::poly::monomial::MultiIndex<R>]
+pub const fn order_domain::quotient::AffineQuotient<F, R>::grid(&self) -> &order_domain::quotient::MonomialGrid<R>
+pub const fn order_domain::quotient::AffineQuotient<F, R>::groebner_basis(&self) -> core::option::Option<&order_domain::quotient::GroebnerBasis<F, R>>
+pub fn order_domain::quotient::AffineQuotient<F, R>::multiply_basis(&self, usize, usize) -> order_domain::quotient::Reduction<'_, F>
+pub fn order_domain::quotient::AffineQuotient<F, R>::reduce_exponent(&self, &poly_ring::poly::monomial::MultiIndex<R>) -> order_domain::quotient::Reduction<'_, F>
+pub fn order_domain::quotient::AffineQuotient<F, R>::satisfies_point(&self, &[fgf::field::Elem<F>; R]) -> bool
+pub fn order_domain::quotient::AffineQuotient<F, R>::try_reduce_exponent(&self, &poly_ring::poly::monomial::MultiIndex<R>) -> core::option::Option<order_domain::quotient::Reduction<'_, F>>
+impl<F: core::clone::Clone + fgf::field::FieldBuffer, const R: usize> core::clone::Clone for order_domain::quotient::AffineQuotient<F, R>
+pub fn order_domain::quotient::AffineQuotient<F, R>::clone(&self) -> Self
+impl<F: core::cmp::Eq + fgf::field::FieldBuffer, const R: usize> core::cmp::Eq for order_domain::quotient::AffineQuotient<F, R>
+pub fn order_domain::quotient::AffineQuotient<F, R>::assert_fields_are_eq(&self)
+impl<F: core::cmp::PartialEq + fgf::field::FieldBuffer, const R: usize> core::cmp::PartialEq for order_domain::quotient::AffineQuotient<F, R>
+pub fn order_domain::quotient::AffineQuotient<F, R>::eq(&self, &Self) -> bool
+impl<F: core::cmp::PartialEq + fgf::field::FieldBuffer, const R: usize> core::marker::StructuralPartialEq for order_domain::quotient::AffineQuotient<F, R>
+impl<F: core::fmt::Debug + fgf::field::FieldBuffer, const R: usize> core::fmt::Debug for order_domain::quotient::AffineQuotient<F, R>
+pub fn order_domain::quotient::AffineQuotient<F, R>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<F, const R: usize> core::marker::Freeze for order_domain::quotient::AffineQuotient<F, R> where order_domain::quotient::MonomialGrid<R>: core::marker::Freeze, core::option::Option<order_domain::quotient::GroebnerBasis<F, R>>: core::marker::Freeze, alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>: core::marker::Freeze, alloc::vec::Vec<(u32, fgf::field::Elem<F>)>: core::marker::Freeze
+impl<F, const R: usize> core::marker::Send for order_domain::quotient::AffineQuotient<F, R> where order_domain::quotient::MonomialGrid<R>: core::marker::Send, core::option::Option<order_domain::quotient::GroebnerBasis<F, R>>: core::marker::Send, alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>: core::marker::Send, alloc::vec::Vec<(u32, fgf::field::Elem<F>)>: core::marker::Send
+impl<F, const R: usize> core::marker::Sync for order_domain::quotient::AffineQuotient<F, R> where order_domain::quotient::MonomialGrid<R>: core::marker::Sync, core::option::Option<order_domain::quotient::GroebnerBasis<F, R>>: core::marker::Sync, alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>: core::marker::Sync, alloc::vec::Vec<(u32, fgf::field::Elem<F>)>: core::marker::Sync
+impl<F, const R: usize> core::marker::Unpin for order_domain::quotient::AffineQuotient<F, R> where order_domain::quotient::MonomialGrid<R>: core::marker::Unpin, core::option::Option<order_domain::quotient::GroebnerBasis<F, R>>: core::marker::Unpin, alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>: core::marker::Unpin, alloc::vec::Vec<(u32, fgf::field::Elem<F>)>: core::marker::Unpin
+impl<F, const R: usize> core::marker::UnsafeUnpin for order_domain::quotient::AffineQuotient<F, R> where order_domain::quotient::MonomialGrid<R>: core::marker::UnsafeUnpin, core::option::Option<order_domain::quotient::GroebnerBasis<F, R>>: core::marker::UnsafeUnpin, alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>: core::marker::UnsafeUnpin, alloc::vec::Vec<(u32, fgf::field::Elem<F>)>: core::marker::UnsafeUnpin
+impl<F, const R: usize> core::panic::unwind_safe::RefUnwindSafe for order_domain::quotient::AffineQuotient<F, R> where order_domain::quotient::MonomialGrid<R>: core::panic::unwind_safe::RefUnwindSafe, core::option::Option<order_domain::quotient::GroebnerBasis<F, R>>: core::panic::unwind_safe::RefUnwindSafe, alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>: core::panic::unwind_safe::RefUnwindSafe, alloc::vec::Vec<(u32, fgf::field::Elem<F>)>: core::panic::unwind_safe::RefUnwindSafe
+impl<F, const R: usize> core::panic::unwind_safe::UnwindSafe for order_domain::quotient::AffineQuotient<F, R> where order_domain::quotient::MonomialGrid<R>: core::panic::unwind_safe::UnwindSafe, core::option::Option<order_domain::quotient::GroebnerBasis<F, R>>: core::panic::unwind_safe::UnwindSafe, alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>: core::panic::unwind_safe::UnwindSafe, alloc::vec::Vec<(u32, fgf::field::Elem<F>)>: core::panic::unwind_safe::UnwindSafe
+pub struct order_domain::quotient::GroebnerBasis<F: fgf::field::FieldBuffer, const R: usize>
+impl<F: fgf::field::FieldBuffer, const R: usize> order_domain::quotient::GroebnerBasis<F, R>
+pub fn order_domain::quotient::GroebnerBasis<F, R>::basis(&self) -> &[poly_ring::poly::multivariate::SparsePolynomial<F, R>]
+pub fn order_domain::quotient::GroebnerBasis<F, R>::from_generators(poly_ring::poly::monomial::MonomialOrder<R>, &[poly_ring::poly::multivariate::SparsePolynomial<F, R>], order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub fn order_domain::quotient::GroebnerBasis<F, R>::from_reduced(poly_ring::poly::monomial::MonomialOrder<R>, &[poly_ring::poly::multivariate::SparsePolynomial<F, R>], order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub fn order_domain::quotient::GroebnerBasis<F, R>::is_empty(&self) -> bool
+pub fn order_domain::quotient::GroebnerBasis<F, R>::is_unit(&self) -> bool
+pub fn order_domain::quotient::GroebnerBasis<F, R>::is_zero_dimensional(&self) -> bool
+pub fn order_domain::quotient::GroebnerBasis<F, R>::leading_monomials(&self) -> &[poly_ring::poly::monomial::MultiIndex<R>]
+pub fn order_domain::quotient::GroebnerBasis<F, R>::len(&self) -> usize
+pub const fn order_domain::quotient::GroebnerBasis<F, R>::order(&self) -> &poly_ring::poly::monomial::MonomialOrder<R>
+pub fn order_domain::quotient::GroebnerBasis<F, R>::quotient_grid(&self, order_domain::params::Limits) -> core::result::Result<order_domain::quotient::MonomialGrid<R>, order_domain::error::Error>
+pub fn order_domain::quotient::GroebnerBasis<F, R>::reduce(&self, &poly_ring::poly::multivariate::SparsePolynomial<F, R>) -> core::result::Result<poly_ring::poly::multivariate::SparsePolynomial<F, R>, order_domain::error::Error>
+pub fn order_domain::quotient::GroebnerBasis<F, R>::reduce_monomial(&self, &poly_ring::poly::monomial::MultiIndex<R>) -> core::result::Result<poly_ring::poly::multivariate::SparsePolynomial<F, R>, order_domain::error::Error>
+pub fn order_domain::quotient::GroebnerBasis<F, R>::standard_monomials(&self, order_domain::params::Limits) -> core::result::Result<alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>, order_domain::error::Error>
+impl<F: core::clone::Clone + fgf::field::FieldBuffer, const R: usize> core::clone::Clone for order_domain::quotient::GroebnerBasis<F, R>
+pub fn order_domain::quotient::GroebnerBasis<F, R>::clone(&self) -> Self
+impl<F: core::cmp::Eq + fgf::field::FieldBuffer, const R: usize> core::cmp::Eq for order_domain::quotient::GroebnerBasis<F, R>
+pub fn order_domain::quotient::GroebnerBasis<F, R>::assert_fields_are_eq(&self)
+impl<F: core::cmp::PartialEq + fgf::field::FieldBuffer, const R: usize> core::cmp::PartialEq for order_domain::quotient::GroebnerBasis<F, R>
+pub fn order_domain::quotient::GroebnerBasis<F, R>::eq(&self, &Self) -> bool
+impl<F: core::cmp::PartialEq + fgf::field::FieldBuffer, const R: usize> core::marker::StructuralPartialEq for order_domain::quotient::GroebnerBasis<F, R>
+impl<F: core::fmt::Debug + fgf::field::FieldBuffer, const R: usize> core::fmt::Debug for order_domain::quotient::GroebnerBasis<F, R>
+pub fn order_domain::quotient::GroebnerBasis<F, R>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<F, const R: usize> core::marker::Freeze for order_domain::quotient::GroebnerBasis<F, R> where poly_ring::poly::monomial::MonomialOrder<R>: core::marker::Freeze, alloc::vec::Vec<poly_ring::poly::multivariate::SparsePolynomial<F, R>>: core::marker::Freeze, alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>: core::marker::Freeze
+impl<F, const R: usize> core::marker::Send for order_domain::quotient::GroebnerBasis<F, R> where poly_ring::poly::monomial::MonomialOrder<R>: core::marker::Send, alloc::vec::Vec<poly_ring::poly::multivariate::SparsePolynomial<F, R>>: core::marker::Send, alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>: core::marker::Send
+impl<F, const R: usize> core::marker::Sync for order_domain::quotient::GroebnerBasis<F, R> where poly_ring::poly::monomial::MonomialOrder<R>: core::marker::Sync, alloc::vec::Vec<poly_ring::poly::multivariate::SparsePolynomial<F, R>>: core::marker::Sync, alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>: core::marker::Sync
+impl<F, const R: usize> core::marker::Unpin for order_domain::quotient::GroebnerBasis<F, R> where poly_ring::poly::monomial::MonomialOrder<R>: core::marker::Unpin, alloc::vec::Vec<poly_ring::poly::multivariate::SparsePolynomial<F, R>>: core::marker::Unpin, alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>: core::marker::Unpin
+impl<F, const R: usize> core::marker::UnsafeUnpin for order_domain::quotient::GroebnerBasis<F, R> where poly_ring::poly::monomial::MonomialOrder<R>: core::marker::UnsafeUnpin, alloc::vec::Vec<poly_ring::poly::multivariate::SparsePolynomial<F, R>>: core::marker::UnsafeUnpin, alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>: core::marker::UnsafeUnpin
+impl<F, const R: usize> core::panic::unwind_safe::RefUnwindSafe for order_domain::quotient::GroebnerBasis<F, R> where poly_ring::poly::monomial::MonomialOrder<R>: core::panic::unwind_safe::RefUnwindSafe, alloc::vec::Vec<poly_ring::poly::multivariate::SparsePolynomial<F, R>>: core::panic::unwind_safe::RefUnwindSafe, alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>: core::panic::unwind_safe::RefUnwindSafe
+impl<F, const R: usize> core::panic::unwind_safe::UnwindSafe for order_domain::quotient::GroebnerBasis<F, R> where poly_ring::poly::monomial::MonomialOrder<R>: core::panic::unwind_safe::UnwindSafe, alloc::vec::Vec<poly_ring::poly::multivariate::SparsePolynomial<F, R>>: core::panic::unwind_safe::UnwindSafe, alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>: core::panic::unwind_safe::UnwindSafe
+pub struct order_domain::quotient::MonomialGrid<const R: usize>
+impl<const R: usize> order_domain::quotient::MonomialGrid<R>
+pub fn order_domain::quotient::MonomialGrid<R>::anti_diagonal_pairs(&self, usize) -> &[(u32, u32)]
+pub fn order_domain::quotient::MonomialGrid<R>::feng_rao_distance(&self, &order_domain::bounds::CheckMask) -> usize
+pub fn order_domain::quotient::MonomialGrid<R>::from_box(poly_ring::poly::monomial::MonomialOrder<R>, [usize; R], order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub fn order_domain::quotient::MonomialGrid<R>::from_monomials(poly_ring::poly::monomial::MonomialOrder<R>, &[poly_ring::poly::monomial::MultiIndex<R>], order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub fn order_domain::quotient::MonomialGrid<R>::graded(poly_ring::poly::monomial::MonomialOrder<R>, usize, core::option::Option<[usize; R]>, order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub fn order_domain::quotient::MonomialGrid<R>::hyperbolic_check_mask(&self, usize) -> core::result::Result<order_domain::bounds::CheckMask, order_domain::error::Error>
+pub fn order_domain::quotient::MonomialGrid<R>::index_of(&self, &poly_ring::poly::monomial::MultiIndex<R>) -> core::option::Option<usize>
+pub fn order_domain::quotient::MonomialGrid<R>::is_empty(&self) -> bool
+pub fn order_domain::quotient::MonomialGrid<R>::len(&self) -> usize
+pub fn order_domain::quotient::MonomialGrid<R>::monomial(&self, usize) -> &poly_ring::poly::monomial::MultiIndex<R>
+pub fn order_domain::quotient::MonomialGrid<R>::monomials(&self) -> &[poly_ring::poly::monomial::MultiIndex<R>]
+pub fn order_domain::quotient::MonomialGrid<R>::nu(&self, usize) -> usize
+pub const fn order_domain::quotient::MonomialGrid<R>::order(&self) -> &poly_ring::poly::monomial::MonomialOrder<R>
+pub fn order_domain::quotient::MonomialGrid<R>::reed_muller_check_mask(&self, usize) -> core::result::Result<order_domain::bounds::CheckMask, order_domain::error::Error>
+pub fn order_domain::quotient::MonomialGrid<R>::weighted([usize; R], usize, core::option::Option<[usize; R]>, order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+impl<const R: usize> core::clone::Clone for order_domain::quotient::MonomialGrid<R>
+pub fn order_domain::quotient::MonomialGrid<R>::clone(&self) -> Self
+impl<const R: usize> core::cmp::Eq for order_domain::quotient::MonomialGrid<R>
+pub fn order_domain::quotient::MonomialGrid<R>::assert_fields_are_eq(&self)
+impl<const R: usize> core::cmp::PartialEq for order_domain::quotient::MonomialGrid<R>
+pub fn order_domain::quotient::MonomialGrid<R>::eq(&self, &Self) -> bool
+impl<const R: usize> core::fmt::Debug for order_domain::quotient::MonomialGrid<R>
+pub fn order_domain::quotient::MonomialGrid<R>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<const R: usize> core::marker::StructuralPartialEq for order_domain::quotient::MonomialGrid<R>
+impl<const R: usize> core::marker::Freeze for order_domain::quotient::MonomialGrid<R> where poly_ring::poly::monomial::MonomialOrder<R>: core::marker::Freeze, alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>: core::marker::Freeze
+impl<const R: usize> core::marker::Send for order_domain::quotient::MonomialGrid<R> where poly_ring::poly::monomial::MonomialOrder<R>: core::marker::Send, alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>: core::marker::Send
+impl<const R: usize> core::marker::Sync for order_domain::quotient::MonomialGrid<R> where poly_ring::poly::monomial::MonomialOrder<R>: core::marker::Sync, alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>: core::marker::Sync
+impl<const R: usize> core::marker::Unpin for order_domain::quotient::MonomialGrid<R> where poly_ring::poly::monomial::MonomialOrder<R>: core::marker::Unpin, alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>: core::marker::Unpin
+impl<const R: usize> core::marker::UnsafeUnpin for order_domain::quotient::MonomialGrid<R> where poly_ring::poly::monomial::MonomialOrder<R>: core::marker::UnsafeUnpin, alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>: core::marker::UnsafeUnpin
+impl<const R: usize> core::panic::unwind_safe::RefUnwindSafe for order_domain::quotient::MonomialGrid<R> where poly_ring::poly::monomial::MonomialOrder<R>: core::panic::unwind_safe::RefUnwindSafe, alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>: core::panic::unwind_safe::RefUnwindSafe
+impl<const R: usize> core::panic::unwind_safe::UnwindSafe for order_domain::quotient::MonomialGrid<R> where poly_ring::poly::monomial::MonomialOrder<R>: core::panic::unwind_safe::UnwindSafe, alloc::vec::Vec<poly_ring::poly::monomial::MultiIndex<R>>: core::panic::unwind_safe::UnwindSafe
+pub fn order_domain::quotient::fglm_convert<F: fgf::field::FieldBuffer, const R: usize>(&order_domain::quotient::GroebnerBasis<F, R>, poly_ring::poly::monomial::MonomialOrder<R>, order_domain::params::Limits) -> core::result::Result<order_domain::quotient::GroebnerBasis<F, R>, order_domain::error::Error>
+pub fn order_domain::quotient::hyperbolic_check_mask<const R: usize>(&order_domain::quotient::MonomialGrid<R>, usize) -> core::result::Result<order_domain::bounds::CheckMask, order_domain::error::Error>
+pub fn order_domain::quotient::reed_muller_check_mask<const R: usize>(&order_domain::quotient::MonomialGrid<R>, usize) -> core::result::Result<order_domain::bounds::CheckMask, order_domain::error::Error>
+pub mod order_domain::semigroup
+pub struct order_domain::semigroup::AperyRelations<F: fgf::field::Field>
+impl<F: fgf::field::Field> order_domain::semigroup::AperyRelations<F>
+pub fn order_domain::semigroup::AperyRelations<F>::apery_set(&self) -> &[usize]
+pub fn order_domain::semigroup::AperyRelations<F>::get(&self, usize, usize) -> core::option::Option<&[order_domain::semigroup::AperyTerm<F>]>
+pub fn order_domain::semigroup::AperyRelations<F>::leading_term(&self, usize, usize) -> core::option::Option<order_domain::semigroup::AperyTerm<F>>
+pub const fn order_domain::semigroup::AperyRelations<F>::multiplicity(&self) -> usize
+pub fn order_domain::semigroup::AperyRelations<F>::multiply_terms(&self, &[order_domain::semigroup::AperyTerm<F>], &[order_domain::semigroup::AperyTerm<F>]) -> core::result::Result<alloc::vec::Vec<order_domain::semigroup::AperyTerm<F>>, order_domain::error::Error>
+pub fn order_domain::semigroup::AperyRelations<F>::new(&order_domain::semigroup::NumericalSemigroup, &[(usize, usize, &[order_domain::semigroup::AperyTerm<F>])], order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub const fn order_domain::semigroup::AperyRelations<F>::pair_count(&self) -> usize
+pub fn order_domain::semigroup::AperyRelations<F>::relation_terms(&self, usize, usize) -> &[order_domain::semigroup::AperyTerm<F>]
+pub fn order_domain::semigroup::AperyRelations<F>::total_terms(&self) -> usize
+impl<F: core::clone::Clone + fgf::field::Field> core::clone::Clone for order_domain::semigroup::AperyRelations<F>
+pub fn order_domain::semigroup::AperyRelations<F>::clone(&self) -> Self
+impl<F: core::fmt::Debug + fgf::field::Field> core::fmt::Debug for order_domain::semigroup::AperyRelations<F>
+pub fn order_domain::semigroup::AperyRelations<F>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<F: fgf::field::Field> core::cmp::Eq for order_domain::semigroup::AperyRelations<F>
+impl<F: fgf::field::Field> core::cmp::PartialEq for order_domain::semigroup::AperyRelations<F>
+pub fn order_domain::semigroup::AperyRelations<F>::eq(&self, &Self) -> bool
+impl<F> core::marker::Freeze for order_domain::semigroup::AperyRelations<F> where alloc::vec::Vec<order_domain::semigroup::AperyTerm<F>>: core::marker::Freeze + core::marker::Freeze
+impl<F> core::marker::Send for order_domain::semigroup::AperyRelations<F> where alloc::vec::Vec<order_domain::semigroup::AperyTerm<F>>: core::marker::Send + core::marker::Send
+impl<F> core::marker::Sync for order_domain::semigroup::AperyRelations<F> where alloc::vec::Vec<order_domain::semigroup::AperyTerm<F>>: core::marker::Sync + core::marker::Sync
+impl<F> core::marker::Unpin for order_domain::semigroup::AperyRelations<F> where alloc::vec::Vec<order_domain::semigroup::AperyTerm<F>>: core::marker::Unpin + core::marker::Unpin
+impl<F> core::marker::UnsafeUnpin for order_domain::semigroup::AperyRelations<F> where alloc::vec::Vec<order_domain::semigroup::AperyTerm<F>>: core::marker::UnsafeUnpin + core::marker::UnsafeUnpin
+impl<F> core::panic::unwind_safe::RefUnwindSafe for order_domain::semigroup::AperyRelations<F> where alloc::vec::Vec<order_domain::semigroup::AperyTerm<F>>: core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe
+impl<F> core::panic::unwind_safe::UnwindSafe for order_domain::semigroup::AperyRelations<F> where alloc::vec::Vec<order_domain::semigroup::AperyTerm<F>>: core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe
+pub struct order_domain::semigroup::AperyTerm<F: fgf::field::Field>
+pub order_domain::semigroup::AperyTerm::coeff: fgf::field::Elem<F>
+pub order_domain::semigroup::AperyTerm::residue: usize
+pub order_domain::semigroup::AperyTerm::x_power: usize
+impl<F: fgf::field::Field> order_domain::semigroup::AperyTerm<F>
+pub const fn order_domain::semigroup::AperyTerm<F>::coeff(&self) -> fgf::field::Elem<F>
+pub const fn order_domain::semigroup::AperyTerm<F>::new(usize, usize, fgf::field::Elem<F>) -> Self
+pub const fn order_domain::semigroup::AperyTerm<F>::residue(&self) -> usize
+pub const fn order_domain::semigroup::AperyTerm<F>::x_power(&self) -> usize
+impl<F: core::clone::Clone + fgf::field::Field> core::clone::Clone for order_domain::semigroup::AperyTerm<F>
+pub fn order_domain::semigroup::AperyTerm<F>::clone(&self) -> Self
+impl<F: core::fmt::Debug + fgf::field::Field> core::fmt::Debug for order_domain::semigroup::AperyTerm<F>
+pub fn order_domain::semigroup::AperyTerm<F>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<F: core::marker::Copy + fgf::field::Field> core::marker::Copy for order_domain::semigroup::AperyTerm<F>
+impl<F: fgf::field::Field> core::cmp::Eq for order_domain::semigroup::AperyTerm<F>
+impl<F: fgf::field::Field> core::cmp::PartialEq for order_domain::semigroup::AperyTerm<F>
+pub fn order_domain::semigroup::AperyTerm<F>::eq(&self, &Self) -> bool
+impl<F> core::marker::Freeze for order_domain::semigroup::AperyTerm<F> where fgf::field::Elem<F>: core::marker::Freeze
+impl<F> core::marker::Send for order_domain::semigroup::AperyTerm<F> where fgf::field::Elem<F>: core::marker::Send
+impl<F> core::marker::Sync for order_domain::semigroup::AperyTerm<F> where fgf::field::Elem<F>: core::marker::Sync
+impl<F> core::marker::Unpin for order_domain::semigroup::AperyTerm<F> where fgf::field::Elem<F>: core::marker::Unpin
+impl<F> core::marker::UnsafeUnpin for order_domain::semigroup::AperyTerm<F> where fgf::field::Elem<F>: core::marker::UnsafeUnpin
+impl<F> core::panic::unwind_safe::RefUnwindSafe for order_domain::semigroup::AperyTerm<F> where fgf::field::Elem<F>: core::panic::unwind_safe::RefUnwindSafe
+impl<F> core::panic::unwind_safe::UnwindSafe for order_domain::semigroup::AperyTerm<F> where fgf::field::Elem<F>: core::panic::unwind_safe::UnwindSafe
+pub struct order_domain::semigroup::DecompositionStep<F: fgf::field::Field>
+impl<F: fgf::field::Field> order_domain::semigroup::DecompositionStep<F>
+pub const fn order_domain::semigroup::DecompositionStep<F>::generator_basis_index(&self) -> usize
+pub const fn order_domain::semigroup::DecompositionStep<F>::generator_slot(&self) -> usize
+pub const fn order_domain::semigroup::DecompositionStep<F>::inv_leading_coeff(&self) -> fgf::field::Elem<F>
+pub const fn order_domain::semigroup::DecompositionStep<F>::leading_coeff(&self) -> fgf::field::Elem<F>
+pub const fn order_domain::semigroup::DecompositionStep<F>::predecessor(&self) -> usize
+impl<F: core::clone::Clone + fgf::field::Field> core::clone::Clone for order_domain::semigroup::DecompositionStep<F>
+pub fn order_domain::semigroup::DecompositionStep<F>::clone(&self) -> Self
+impl<F: core::fmt::Debug + fgf::field::Field> core::fmt::Debug for order_domain::semigroup::DecompositionStep<F>
+pub fn order_domain::semigroup::DecompositionStep<F>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<F: core::marker::Copy + fgf::field::Field> core::marker::Copy for order_domain::semigroup::DecompositionStep<F>
+impl<F: fgf::field::Field> core::cmp::Eq for order_domain::semigroup::DecompositionStep<F>
+impl<F: fgf::field::Field> core::cmp::PartialEq for order_domain::semigroup::DecompositionStep<F>
+pub fn order_domain::semigroup::DecompositionStep<F>::eq(&self, &Self) -> bool
+impl<F> core::marker::Freeze for order_domain::semigroup::DecompositionStep<F> where fgf::field::Elem<F>: core::marker::Freeze + core::marker::Freeze
+impl<F> core::marker::Send for order_domain::semigroup::DecompositionStep<F> where fgf::field::Elem<F>: core::marker::Send + core::marker::Send
+impl<F> core::marker::Sync for order_domain::semigroup::DecompositionStep<F> where fgf::field::Elem<F>: core::marker::Sync + core::marker::Sync
+impl<F> core::marker::Unpin for order_domain::semigroup::DecompositionStep<F> where fgf::field::Elem<F>: core::marker::Unpin + core::marker::Unpin
+impl<F> core::marker::UnsafeUnpin for order_domain::semigroup::DecompositionStep<F> where fgf::field::Elem<F>: core::marker::UnsafeUnpin + core::marker::UnsafeUnpin
+impl<F> core::panic::unwind_safe::RefUnwindSafe for order_domain::semigroup::DecompositionStep<F> where fgf::field::Elem<F>: core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe
+impl<F> core::panic::unwind_safe::UnwindSafe for order_domain::semigroup::DecompositionStep<F> where fgf::field::Elem<F>: core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe
+pub struct order_domain::semigroup::NumericalSemigroup
+impl order_domain::semigroup::NumericalSemigroup
+pub fn order_domain::semigroup::NumericalSemigroup::apery_compose(&self, usize, usize) -> core::result::Result<usize, order_domain::error::Error>
+pub fn order_domain::semigroup::NumericalSemigroup::apery_decompose(&self, usize) -> core::option::Option<(usize, usize)>
+pub fn order_domain::semigroup::NumericalSemigroup::apery_set(&self) -> &[usize]
+pub const fn order_domain::semigroup::NumericalSemigroup::conductor(&self) -> usize
+pub fn order_domain::semigroup::NumericalSemigroup::contains(&self, usize) -> bool
+pub fn order_domain::semigroup::NumericalSemigroup::elements_up_to(&self, usize, order_domain::params::Limits) -> core::result::Result<alloc::vec::Vec<usize>, order_domain::error::Error>
+pub fn order_domain::semigroup::NumericalSemigroup::feng_rao_distance(&self, &order_domain::bounds::CheckMask) -> usize
+pub const fn order_domain::semigroup::NumericalSemigroup::frobenius_number(&self) -> core::option::Option<usize>
+pub fn order_domain::semigroup::NumericalSemigroup::from_generators(&[usize], order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub fn order_domain::semigroup::NumericalSemigroup::generators(&self) -> &[usize]
+pub const fn order_domain::semigroup::NumericalSemigroup::genus(&self) -> usize
+pub const fn order_domain::semigroup::NumericalSemigroup::horizon_count(&self) -> usize
+pub fn order_domain::semigroup::NumericalSemigroup::improved_check_mask(&self, usize, usize, order_domain::params::Limits) -> core::result::Result<order_domain::bounds::CheckMask, order_domain::error::Error>
+pub fn order_domain::semigroup::NumericalSemigroup::index_of(&self, usize) -> core::option::Option<usize>
+pub const fn order_domain::semigroup::NumericalSemigroup::multiplicity(&self) -> usize
+pub fn order_domain::semigroup::NumericalSemigroup::new(&[usize], usize, order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub fn order_domain::semigroup::NumericalSemigroup::nongap(&self, usize) -> usize
+pub fn order_domain::semigroup::NumericalSemigroup::nongaps(&self) -> &[usize]
+pub fn order_domain::semigroup::NumericalSemigroup::nu(&self, usize) -> usize
+pub fn order_domain::semigroup::NumericalSemigroup::order_bound(&self, usize) -> usize
+impl core::clone::Clone for order_domain::semigroup::NumericalSemigroup
+pub fn order_domain::semigroup::NumericalSemigroup::clone(&self) -> Self
+impl core::cmp::Eq for order_domain::semigroup::NumericalSemigroup
+pub fn order_domain::semigroup::NumericalSemigroup::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for order_domain::semigroup::NumericalSemigroup
+pub fn order_domain::semigroup::NumericalSemigroup::eq(&self, &Self) -> bool
+impl core::fmt::Debug for order_domain::semigroup::NumericalSemigroup
+pub fn order_domain::semigroup::NumericalSemigroup::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for order_domain::semigroup::NumericalSemigroup
+impl core::marker::Freeze for order_domain::semigroup::NumericalSemigroup
+impl core::marker::Send for order_domain::semigroup::NumericalSemigroup
+impl core::marker::Sync for order_domain::semigroup::NumericalSemigroup
+impl core::marker::Unpin for order_domain::semigroup::NumericalSemigroup
+impl core::marker::UnsafeUnpin for order_domain::semigroup::NumericalSemigroup
+impl core::panic::unwind_safe::RefUnwindSafe for order_domain::semigroup::NumericalSemigroup
+impl core::panic::unwind_safe::UnwindSafe for order_domain::semigroup::NumericalSemigroup
+pub struct order_domain::semigroup::SemigroupAlgebra<F: fgf::field::Field>
+impl<F: fgf::field::Field> order_domain::semigroup::SemigroupAlgebra<F>
+pub const fn order_domain::semigroup::SemigroupAlgebra<F>::apery_relations(&self) -> core::option::Option<&order_domain::semigroup::AperyRelations<F>>
+pub fn order_domain::semigroup::SemigroupAlgebra<F>::decomposition_step(&self, usize) -> core::option::Option<&order_domain::semigroup::DecompositionStep<F>>
+pub fn order_domain::semigroup::SemigroupAlgebra<F>::from_apery(order_domain::semigroup::NumericalSemigroup, order_domain::semigroup::AperyRelations<F>, order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub fn order_domain::semigroup::SemigroupAlgebra<F>::from_generator_products(order_domain::semigroup::NumericalSemigroup, &[(usize, usize, &[(usize, fgf::field::Elem<F>)])], order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+pub fn order_domain::semigroup::SemigroupAlgebra<F>::generator_basis_indices(&self) -> &[usize]
+pub fn order_domain::semigroup::SemigroupAlgebra<F>::generator_csr(&self) -> core::option::Option<(&[usize], &[usize], &[fgf::field::Elem<F>])>
+pub fn order_domain::semigroup::SemigroupAlgebra<F>::generator_product(&self, usize, usize) -> core::option::Option<(&[usize], &[fgf::field::Elem<F>])>
+pub const fn order_domain::semigroup::SemigroupAlgebra<F>::horizon_count(&self) -> usize
+pub fn order_domain::semigroup::SemigroupAlgebra<F>::leading_coeff(&self, usize, usize) -> core::option::Option<fgf::field::Elem<F>>
+pub fn order_domain::semigroup::SemigroupAlgebra<F>::multiply_basis(&self, usize, usize) -> core::result::Result<alloc::vec::Vec<(usize, fgf::field::Elem<F>)>, order_domain::error::Error>
+pub fn order_domain::semigroup::SemigroupAlgebra<F>::multiply_linear_combinations(&self, &[(usize, fgf::field::Elem<F>)], &[(usize, fgf::field::Elem<F>)]) -> core::result::Result<alloc::vec::Vec<(usize, fgf::field::Elem<F>)>, order_domain::error::Error>
+pub const fn order_domain::semigroup::SemigroupAlgebra<F>::semigroup(&self) -> &order_domain::semigroup::NumericalSemigroup
+pub fn order_domain::semigroup::SemigroupAlgebra<F>::to_general_algebra(&self, order_domain::params::Limits) -> core::result::Result<Self, order_domain::error::Error>
+impl<F: core::clone::Clone + fgf::field::Field> core::clone::Clone for order_domain::semigroup::SemigroupAlgebra<F>
+pub fn order_domain::semigroup::SemigroupAlgebra<F>::clone(&self) -> Self
+impl<F: core::fmt::Debug + fgf::field::Field> core::fmt::Debug for order_domain::semigroup::SemigroupAlgebra<F>
+pub fn order_domain::semigroup::SemigroupAlgebra<F>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<F: fgf::field::Field> core::cmp::Eq for order_domain::semigroup::SemigroupAlgebra<F>
+impl<F: fgf::field::Field> core::cmp::PartialEq for order_domain::semigroup::SemigroupAlgebra<F>
+pub fn order_domain::semigroup::SemigroupAlgebra<F>::eq(&self, &Self) -> bool
+impl<F> core::marker::Freeze for order_domain::semigroup::SemigroupAlgebra<F> where core::option::Option<order_domain::semigroup::AperyRelations<F>>: core::marker::Freeze, alloc::vec::Vec<fgf::field::Elem<F>>: core::marker::Freeze, alloc::vec::Vec<core::option::Option<order_domain::semigroup::DecompositionStep<F>>>: core::marker::Freeze
+impl<F> core::marker::Send for order_domain::semigroup::SemigroupAlgebra<F> where core::option::Option<order_domain::semigroup::AperyRelations<F>>: core::marker::Send, alloc::vec::Vec<fgf::field::Elem<F>>: core::marker::Send, alloc::vec::Vec<core::option::Option<order_domain::semigroup::DecompositionStep<F>>>: core::marker::Send
+impl<F> core::marker::Sync for order_domain::semigroup::SemigroupAlgebra<F> where core::option::Option<order_domain::semigroup::AperyRelations<F>>: core::marker::Sync, alloc::vec::Vec<fgf::field::Elem<F>>: core::marker::Sync, alloc::vec::Vec<core::option::Option<order_domain::semigroup::DecompositionStep<F>>>: core::marker::Sync
+impl<F> core::marker::Unpin for order_domain::semigroup::SemigroupAlgebra<F> where core::option::Option<order_domain::semigroup::AperyRelations<F>>: core::marker::Unpin, alloc::vec::Vec<fgf::field::Elem<F>>: core::marker::Unpin, alloc::vec::Vec<core::option::Option<order_domain::semigroup::DecompositionStep<F>>>: core::marker::Unpin
+impl<F> core::marker::UnsafeUnpin for order_domain::semigroup::SemigroupAlgebra<F> where core::option::Option<order_domain::semigroup::AperyRelations<F>>: core::marker::UnsafeUnpin, alloc::vec::Vec<fgf::field::Elem<F>>: core::marker::UnsafeUnpin, alloc::vec::Vec<core::option::Option<order_domain::semigroup::DecompositionStep<F>>>: core::marker::UnsafeUnpin
+impl<F> core::panic::unwind_safe::RefUnwindSafe for order_domain::semigroup::SemigroupAlgebra<F> where core::option::Option<order_domain::semigroup::AperyRelations<F>>: core::panic::unwind_safe::RefUnwindSafe, alloc::vec::Vec<fgf::field::Elem<F>>: core::panic::unwind_safe::RefUnwindSafe, alloc::vec::Vec<core::option::Option<order_domain::semigroup::DecompositionStep<F>>>: core::panic::unwind_safe::RefUnwindSafe
+impl<F> core::panic::unwind_safe::UnwindSafe for order_domain::semigroup::SemigroupAlgebra<F> where core::option::Option<order_domain::semigroup::AperyRelations<F>>: core::panic::unwind_safe::UnwindSafe, alloc::vec::Vec<fgf::field::Elem<F>>: core::panic::unwind_safe::UnwindSafe, alloc::vec::Vec<core::option::Option<order_domain::semigroup::DecompositionStep<F>>>: core::panic::unwind_safe::UnwindSafe
+# external re-exports

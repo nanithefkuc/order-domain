@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 
 use crate::error::Error;
-use crate::geometry::{try_vec_with_elem, try_reserve_vec};
+use crate::geometry::{try_reserve_vec, try_vec_with_elem};
 
 /// Bitset and sorted index list of known syndrome positions in `0..horizon`.
 ///
@@ -37,10 +37,10 @@ impl CheckMask {
         let word_count = horizon.div_ceil(64);
         let mut words = try_vec_with_elem(u64::MAX, word_count, "check mask words")?;
         let rem = horizon & 63;
-        if rem != 0 {
-            if let Some(last) = words.last_mut() {
-                *last = (1_u64 << rem) - 1;
-            }
+        if rem != 0
+            && let Some(last) = words.last_mut()
+        {
+            *last = (1_u64 << rem) - 1;
         }
         let mut indices = try_reserve_vec(horizon, "check mask indices")?;
         for idx in 0..horizon {

@@ -10,6 +10,7 @@ pub const DEFAULT_MAX_RELATIONS: usize = 1_048_576;
 pub const DEFAULT_MAX_WORKSPACE_BYTES: usize = 64 * 1024 * 1024;
 
 /// Resource ceilings gating buffer allocation, Gröbner reduction, and relation storage.
+#[allow(clippy::struct_field_names)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     max_horizon: usize,
@@ -20,11 +21,7 @@ pub struct Limits {
 impl Limits {
     /// Construct explicit resource ceilings for `order-domain` operations.
     #[must_use]
-    pub const fn new(
-        max_horizon: usize,
-        max_relations: usize,
-        max_workspace_bytes: usize,
-    ) -> Self {
+    pub const fn new(max_horizon: usize, max_relations: usize, max_workspace_bytes: usize) -> Self {
         Self {
             max_horizon,
             max_relations,
