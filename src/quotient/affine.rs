@@ -8,7 +8,7 @@ use fgf::{Elem, FieldBuffer, FieldElem};
 use poly_ring::poly::{MonomialOrder, MultiIndex};
 
 use super::grid::{MonomialGrid, validate_order};
-use super::groebner::GroebnerBasis;
+use super::groebner::{GroebnerBasis, ReduceScratch};
 use crate::error::Error;
 use crate::geometry::{checked_add, checked_mul, try_reserve_vec};
 use crate::params::Limits;
@@ -327,13 +327,14 @@ fn build_csr_table<F: FieldBuffer, const R: usize>(
     let offsets_len = checked_add(frontier_exponents.len(), 1, "affine csr offsets")?;
     let mut csr_offsets = try_reserve_vec(offsets_len, "affine csr offsets")?;
     let mut csr_terms: Vec<(u32, Elem<F>)> = Vec::new();
+    let mut scratch = ReduceScratch::new();
 
     for exp in frontier_exponents {
         csr_offsets.push(csr_terms.len());
-        let rem = basis.reduce_monomial_with_ordered(exp, &ordered_basis)?;
-        // `rem.terms` is strictly descending under `grid.order()`; iterating in reverse
+        let rem_terms = basis.reduce_monomial_with_scratch(exp, &ordered_basis, &mut scratch)?;
+        // `rem_terms` is strictly descending under `grid.order()`; iterating in reverse
         // stores basis indices strictly ascending.
-        for term in rem.terms.iter().rev() {
+        for term in rem_terms.iter().rev() {
             debug_assert!(
                 grid.order().compare(&term.exponents, exp).is_lt(),
                 "normal-form term must be strictly smaller than input exponent"

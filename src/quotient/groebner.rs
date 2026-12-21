@@ -9,8 +9,25 @@ use poly_ring::poly::{MonomialOrder, MultiIndex, SparsePolynomial, Term};
 
 use super::grid::{MonomialGrid, try_push_fallible, validate_order};
 use crate::error::Error;
-use crate::geometry::{checked_add, checked_mul, try_reserve_vec};
+use crate::geometry::{checked_add, checked_mul, try_extend_exact, try_reserve_vec};
 use crate::params::Limits;
+
+/// Reusable scratch buffers across S-polynomial constructions and divisions.
+pub(crate) struct ReduceScratch<F: FieldBuffer, const R: usize> {
+    cur: Vec<Term<F, R>>,
+    next: Vec<Term<F, R>>,
+    rem: Vec<Term<F, R>>,
+}
+
+impl<F: FieldBuffer, const R: usize> ReduceScratch<F, R> {
+    pub(crate) const fn new() -> Self {
+        Self {
+            cur: Vec::new(),
+            next: Vec::new(),
+            rem: Vec::new(),
+        }
+    }
+}
 
 /// Internal sparse polynomial with terms strictly descending under a [`MonomialOrder`].
 #[derive(Clone, Debug)]
@@ -19,10 +36,6 @@ pub(crate) struct OrderedPoly<F: FieldBuffer, const R: usize> {
 }
 
 impl<F: FieldBuffer, const R: usize> OrderedPoly<F, R> {
-    pub(crate) const fn zero() -> Self {
-        Self { terms: Vec::new() }
-    }
-
     pub(crate) fn from_sparse(
         order: &MonomialOrder<R>,
         poly: &SparsePolynomial<F, R>,
@@ -36,16 +49,6 @@ impl<F: FieldBuffer, const R: usize> OrderedPoly<F, R> {
         }
         terms.sort_by(|a, b| order.compare(&b.exponents, &a.exponents));
         Ok(Self { terms })
-    }
-
-    pub(crate) fn to_sparse(&self) -> Result<SparsePolynomial<F, R>, Error> {
-        let mut terms = try_reserve_vec(self.terms.len(), "sparse polynomial terms")?;
-        terms.extend_from_slice(&self.terms);
-        Ok(SparsePolynomial::from_terms(terms))
-    }
-
-    pub(crate) fn is_zero(&self) -> bool {
-        self.terms.is_empty()
     }
 
     pub(crate) fn lm(&self) -> MultiIndex<R> {
@@ -75,35 +78,13 @@ impl<F: FieldBuffer, const R: usize> OrderedPoly<F, R> {
         Ok(())
     }
 
-    /// Computes `(self - LT(self)) - scale * x^shift * (rhs - LT(rhs))` assuming `rhs` is
-    /// monic and `scale * x^shift * LT(rhs) == LT(self)`.
-    fn cancel_head_with_monic(
-        &self,
-        head_idx: usize,
-        scale: Elem<F>,
-        shift: &MultiIndex<R>,
-        rhs: &Self,
-        order: &MonomialOrder<R>,
-        max_terms: usize,
-    ) -> Result<Self, Error> {
-        merge_shifted_sub(
-            &self.terms[head_idx + 1..],
-            None,
-            Elem::<F>::ONE,
-            &rhs.terms[1..],
-            Some(shift),
-            scale,
-            order,
-            max_terms,
-        )
-    }
-
-    fn spolynomial(
+    fn spolynomial_into(
         f: &Self,
         g: &Self,
         order: &MonomialOrder<R>,
         max_terms: usize,
-    ) -> Result<Self, Error> {
+        out: &mut Vec<Term<F, R>>,
+    ) -> Result<(), Error> {
         let lcm = exponent_lcm(&f.lm(), &g.lm());
         let shift_f = lcm.checked_sub(&f.lm()).ok_or(Error::GeometryOverflow {
             resource: "S-polynomial shift",
@@ -111,7 +92,7 @@ impl<F: FieldBuffer, const R: usize> OrderedPoly<F, R> {
         let shift_g = lcm.checked_sub(&g.lm()).ok_or(Error::GeometryOverflow {
             resource: "S-polynomial shift",
         })?;
-        merge_shifted_sub(
+        merge_shifted_sub_into(
             &f.terms[1..],
             Some(&shift_f),
             Elem::<F>::ONE,
@@ -120,6 +101,7 @@ impl<F: FieldBuffer, const R: usize> OrderedPoly<F, R> {
             Elem::<F>::ONE,
             order,
             max_terms,
+            out,
         )
     }
 }
@@ -137,7 +119,7 @@ fn shift_exponent<const R: usize>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn merge_shifted_sub<F: FieldBuffer, const R: usize>(
+fn merge_shifted_sub_into<F: FieldBuffer, const R: usize>(
     left: &[Term<F, R>],
     left_shift: Option<&MultiIndex<R>>,
     left_scale: Elem<F>,
@@ -146,7 +128,8 @@ fn merge_shifted_sub<F: FieldBuffer, const R: usize>(
     right_scale: Elem<F>,
     order: &MonomialOrder<R>,
     max_terms: usize,
-) -> Result<OrderedPoly<F, R>, Error> {
+    out: &mut Vec<Term<F, R>>,
+) -> Result<(), Error> {
     let cap = checked_add(left.len(), right.len(), "polynomial merge terms")?;
     if cap > max_terms {
         return Err(Error::ResourceLimit {
@@ -155,7 +138,10 @@ fn merge_shifted_sub<F: FieldBuffer, const R: usize>(
             limit: max_terms,
         });
     }
-    let mut out = try_reserve_vec(cap, "merged polynomial terms")?;
+    out.clear();
+    if out.capacity() < cap {
+        try_extend_exact(out, cap, "merged polynomial terms")?;
+    }
     let mut i = 0_usize;
     let mut j = 0_usize;
 
@@ -219,22 +205,27 @@ fn merge_shifted_sub<F: FieldBuffer, const R: usize>(
         }
     }
 
-    Ok(OrderedPoly { terms: out })
+    Ok(())
 }
 
-fn reduce_ordered<F: FieldBuffer, const R: usize>(
-    poly: OrderedPoly<F, R>,
+/// Reduces `scratch.cur` modulo `basis` (optionally skipping `skip_idx`), storing the
+/// canonical remainder in `scratch.rem` and reusing `scratch.next` across division steps.
+fn reduce_scratch<F: FieldBuffer, const R: usize>(
     basis: &[OrderedPoly<F, R>],
+    skip_idx: Option<usize>,
     order: &MonomialOrder<R>,
     max_terms: usize,
-) -> Result<OrderedPoly<F, R>, Error> {
-    let mut cur = poly;
+    scratch: &mut ReduceScratch<F, R>,
+) -> Result<(), Error> {
+    scratch.rem.clear();
     let mut head = 0_usize;
-    let mut rem = Vec::new();
-    while head < cur.terms.len() {
-        let lt = cur.terms[head];
+    while head < scratch.cur.len() {
+        let lt = scratch.cur[head];
         let mut divisor: Option<(&OrderedPoly<F, R>, MultiIndex<R>)> = None;
-        for g in basis {
+        for (idx, g) in basis.iter().enumerate() {
+            if skip_idx == Some(idx) {
+                continue;
+            }
             if let Some(shift) = lt.exponents.checked_sub(&g.lm()) {
                 divisor = Some((g, shift));
                 break;
@@ -252,21 +243,41 @@ fn reduce_ordered<F: FieldBuffer, const R: usize>(
                 }
                 lt.coefficient.mul(g_lc.inv())
             };
-            cur = cur.cancel_head_with_monic(head, scale, &shift, g, order, max_terms)?;
+            merge_shifted_sub_into(
+                &scratch.cur[head + 1..],
+                None,
+                Elem::<F>::ONE,
+                &g.terms[1..],
+                Some(&shift),
+                scale,
+                order,
+                max_terms,
+                &mut scratch.next,
+            )?;
+            core::mem::swap(&mut scratch.cur, &mut scratch.next);
             head = 0;
         } else {
-            if rem.len() >= max_terms {
+            if scratch.rem.len() >= max_terms {
                 return Err(Error::ResourceLimit {
                     resource: "relations",
-                    required: rem.len().saturating_add(1),
+                    required: scratch.rem.len().saturating_add(1),
                     limit: max_terms,
                 });
             }
-            try_push_fallible(&mut rem, lt, "normal form remainder")?;
+            try_push_fallible(&mut scratch.rem, lt, "normal form remainder")?;
             head += 1;
         }
     }
-    Ok(OrderedPoly { terms: rem })
+    Ok(())
+}
+
+fn clone_terms<F: FieldBuffer, const R: usize>(
+    src: &[Term<F, R>],
+    resource: &'static str,
+) -> Result<Vec<Term<F, R>>, Error> {
+    let mut dst = try_reserve_vec(src.len(), resource)?;
+    dst.extend_from_slice(src);
+    Ok(dst)
 }
 
 #[must_use]
@@ -345,42 +356,50 @@ impl<F: FieldBuffer, const R: usize> GroebnerBasis<F, R> {
 
         let mut work_basis: Vec<OrderedPoly<F, R>> = Vec::new();
         let mut pairs: Vec<CriticalPair<R>> = Vec::new();
+        let mut lcms: Vec<MultiIndex<R>> = Vec::new();
+        let mut scratch = ReduceScratch::new();
         let max_terms = limits.max_relations();
 
-        for gen_poly in initial {
-            let reduced = reduce_ordered(gen_poly, &work_basis, &order, max_terms)?;
-            if reduced.is_zero() {
+        for mut gen_poly in initial {
+            core::mem::swap(&mut scratch.cur, &mut gen_poly.terms);
+            reduce_scratch(&work_basis, None, &order, max_terms, &mut scratch)?;
+            if scratch.rem.is_empty() {
                 continue;
             }
-            let mut h = reduced;
+            let mut h = OrderedPoly {
+                terms: clone_terms(&scratch.rem, "groebner basis term")?,
+            };
             h.make_monic()?;
             if h.lm() == MultiIndex::new([0; R]) {
-                return Self::from_final_ordered(order, &[h], limits);
+                return Self::from_final_ordered_owned(order, alloc::vec![h], limits);
             }
-            update_basis_and_pairs(&mut work_basis, &mut pairs, h, &order, limits)?;
+            update_basis_and_pairs(&mut work_basis, &mut pairs, &mut lcms, h, &order, limits)?;
         }
 
         while let Some(pair) = pairs.pop() {
-            let s = OrderedPoly::spolynomial(
+            OrderedPoly::spolynomial_into(
                 &work_basis[pair.i],
                 &work_basis[pair.j],
                 &order,
                 max_terms,
+                &mut scratch.cur,
             )?;
-            let reduced = reduce_ordered(s, &work_basis, &order, max_terms)?;
-            if reduced.is_zero() {
+            reduce_scratch(&work_basis, None, &order, max_terms, &mut scratch)?;
+            if scratch.rem.is_empty() {
                 continue;
             }
-            let mut h = reduced;
+            let mut h = OrderedPoly {
+                terms: clone_terms(&scratch.rem, "groebner basis term")?,
+            };
             h.make_monic()?;
             if h.lm() == MultiIndex::new([0; R]) {
-                return Self::from_final_ordered(order, &[h], limits);
+                return Self::from_final_ordered_owned(order, alloc::vec![h], limits);
             }
-            update_basis_and_pairs(&mut work_basis, &mut pairs, h, &order, limits)?;
+            update_basis_and_pairs(&mut work_basis, &mut pairs, &mut lcms, h, &order, limits)?;
         }
 
-        let interreduced = minimalize_and_interreduce(&work_basis, &order, max_terms)?;
-        Self::from_final_ordered(order, &interreduced, limits)
+        let interreduced = minimalize_and_interreduce(work_basis, &order, max_terms, &mut scratch)?;
+        Self::from_final_ordered_owned(order, interreduced, limits)
     }
 
     /// Validate and wrap an already-reduced Gröbner basis under `order`.
@@ -434,14 +453,21 @@ impl<F: FieldBuffer, const R: usize> GroebnerBasis<F, R> {
         }
 
         let max_terms = limits.max_relations();
+        let mut scratch = ReduceScratch::new();
         for i in 0..ordered.len() {
             for j in (i + 1)..ordered.len() {
                 if are_coprime(&ordered[i].lm(), &ordered[j].lm()) {
                     continue;
                 }
-                let s = OrderedPoly::spolynomial(&ordered[i], &ordered[j], &order, max_terms)?;
-                let rem = reduce_ordered(s, &ordered, &order, max_terms)?;
-                if !rem.is_zero() {
+                OrderedPoly::spolynomial_into(
+                    &ordered[i],
+                    &ordered[j],
+                    &order,
+                    max_terms,
+                    &mut scratch.cur,
+                )?;
+                reduce_scratch(&ordered, None, &order, max_terms, &mut scratch)?;
+                if !scratch.rem.is_empty() {
                     return Err(Error::InvalidRelation {
                         reason: "S-polynomial does not reduce to zero",
                     });
@@ -449,18 +475,18 @@ impl<F: FieldBuffer, const R: usize> GroebnerBasis<F, R> {
             }
         }
 
-        Self::from_final_ordered(order, &ordered, limits)
+        Self::from_final_ordered_owned(order, ordered, limits)
     }
 
-    pub(crate) fn from_final_ordered(
+    pub(crate) fn from_final_ordered_owned(
         order: MonomialOrder<R>,
-        ordered: &[OrderedPoly<F, R>],
+        ordered: Vec<OrderedPoly<F, R>>,
         limits: Limits,
     ) -> Result<Self, Error> {
         limits.check_horizon(ordered.len())?;
 
         let mut total_terms = 0_usize;
-        for op in ordered {
+        for op in &ordered {
             total_terms = checked_add(total_terms, op.terms.len(), "groebner basis terms")?;
         }
         limits.check_relations(total_terms)?;
@@ -487,7 +513,7 @@ impl<F: FieldBuffer, const R: usize> GroebnerBasis<F, R> {
         let mut leading_monomials = try_reserve_vec(ordered.len(), "groebner leading monomials")?;
         for op in ordered {
             leading_monomials.push(op.lm());
-            basis.push(op.to_sparse()?);
+            basis.push(SparsePolynomial::from_terms(op.terms));
         }
 
         Ok(Self {
@@ -611,8 +637,10 @@ impl<F: FieldBuffer, const R: usize> GroebnerBasis<F, R> {
         }
         let ordered_basis = self.to_ordered_basis()?;
         let op = OrderedPoly::from_sparse(&self.order, poly)?;
-        let rem = reduce_ordered(op, &ordered_basis, &self.order, usize::MAX)?;
-        rem.to_sparse()
+        let mut scratch = ReduceScratch::new();
+        scratch.cur = op.terms;
+        reduce_scratch(&ordered_basis, None, &self.order, usize::MAX, &mut scratch)?;
+        Ok(SparsePolynomial::from_terms(scratch.rem))
     }
 
     /// Reduce the single monomial $x^{\text{exponents}}$ to its canonical normal form modulo
@@ -637,9 +665,10 @@ impl<F: FieldBuffer, const R: usize> GroebnerBasis<F, R> {
             return Ok(SparsePolynomial::from_terms(terms));
         }
         let ordered_basis = self.to_ordered_basis()?;
-        let op = OrderedPoly { terms };
-        let rem = reduce_ordered(op, &ordered_basis, &self.order, usize::MAX)?;
-        rem.to_sparse()
+        let mut scratch = ReduceScratch::new();
+        scratch.cur = terms;
+        reduce_scratch(&ordered_basis, None, &self.order, usize::MAX, &mut scratch)?;
+        Ok(SparsePolynomial::from_terms(scratch.rem))
     }
 
     pub(crate) fn to_ordered_basis(&self) -> Result<Vec<OrderedPoly<F, R>>, Error> {
@@ -650,33 +679,40 @@ impl<F: FieldBuffer, const R: usize> GroebnerBasis<F, R> {
         Ok(ordered)
     }
 
-    pub(crate) fn reduce_monomial_with_ordered(
+    pub(crate) fn reduce_monomial_with_scratch<'a>(
         &self,
         exponents: &MultiIndex<R>,
         ordered_basis: &[OrderedPoly<F, R>],
-    ) -> Result<OrderedPoly<F, R>, Error> {
+        scratch: &'a mut ReduceScratch<F, R>,
+    ) -> Result<&'a [Term<F, R>], Error> {
+        scratch.rem.clear();
         if self.is_unit() {
-            return Ok(OrderedPoly::zero());
+            return Ok(&scratch.rem);
         }
-        let mut terms = try_reserve_vec(1, "single monomial term")?;
-        terms.push(Term {
+        scratch.cur.clear();
+        if scratch.cur.capacity() == 0 {
+            try_extend_exact(&mut scratch.cur, 1, "single monomial term")?;
+        }
+        scratch.cur.push(Term {
             exponents: *exponents,
             coefficient: Elem::<F>::ONE,
         });
-        let op = OrderedPoly { terms };
         if self.is_empty() {
-            return Ok(op);
+            core::mem::swap(&mut scratch.rem, &mut scratch.cur);
+            return Ok(&scratch.rem);
         }
-        reduce_ordered(op, ordered_basis, &self.order, usize::MAX)
+        reduce_scratch(ordered_basis, None, &self.order, usize::MAX, scratch)?;
+        Ok(&scratch.rem)
     }
 }
 
 fn minimalize_and_interreduce<F: FieldBuffer, const R: usize>(
-    work_basis: &[OrderedPoly<F, R>],
+    work_basis: Vec<OrderedPoly<F, R>>,
     order: &MonomialOrder<R>,
     max_terms: usize,
+    scratch: &mut ReduceScratch<F, R>,
 ) -> Result<Vec<OrderedPoly<F, R>>, Error> {
-    let mut minimal = Vec::new();
+    let mut keep = try_reserve_vec(work_basis.len(), "minimal groebner mask")?;
     for idx in 0..work_basis.len() {
         let lm_i = work_basis[idx].lm();
         let dominated = (0..work_basis.len()).any(|other| {
@@ -690,40 +726,40 @@ fn minimalize_and_interreduce<F: FieldBuffer, const R: usize>(
                 divides(&lm_other, &lm_i)
             }
         });
-        if !dominated {
-            try_push_fallible(
-                &mut minimal,
-                work_basis[idx].clone(),
-                "minimal groebner basis",
-            )?;
+        keep.push(!dominated);
+    }
+
+    let mut minimal = Vec::new();
+    for (poly, kept) in work_basis.into_iter().zip(keep) {
+        if kept {
+            try_push_fallible(&mut minimal, poly, "minimal groebner basis")?;
         }
     }
 
     let mut interreduced = try_reserve_vec(minimal.len(), "interreduced groebner basis")?;
-    let mut scratch_others = try_reserve_vec(minimal.len(), "interreduction scratch")?;
     for idx in 0..minimal.len() {
-        scratch_others.clear();
-        for (other_idx, poly) in minimal.iter().enumerate() {
-            if other_idx != idx {
-                scratch_others.push(poly.clone());
-            }
+        scratch.cur.clear();
+        if scratch.cur.capacity() < minimal[idx].terms.len() {
+            try_extend_exact(
+                &mut scratch.cur,
+                minimal[idx].terms.len(),
+                "interreduction input",
+            )?;
         }
-        let mut reduced = reduce_ordered(minimal[idx].clone(), &scratch_others, order, max_terms)?;
+        scratch.cur.extend_from_slice(&minimal[idx].terms);
+        reduce_scratch(&minimal, Some(idx), order, max_terms, scratch)?;
+        let mut reduced = OrderedPoly {
+            terms: clone_terms(&scratch.rem, "interreduced polynomial terms")?,
+        };
         reduced.make_monic()?;
         interreduced.push(reduced);
     }
 
     for idx in 0..interreduced.len() {
-        scratch_others.clear();
-        for (other_idx, poly) in interreduced.iter().enumerate() {
-            if other_idx != idx {
-                scratch_others.push(poly.clone());
-            }
-        }
-        let mut reduced =
-            reduce_ordered(interreduced[idx].clone(), &scratch_others, order, max_terms)?;
-        reduced.make_monic()?;
-        interreduced[idx] = reduced;
+        core::mem::swap(&mut interreduced[idx].terms, &mut scratch.cur);
+        reduce_scratch(&interreduced, Some(idx), order, max_terms, scratch)?;
+        core::mem::swap(&mut interreduced[idx].terms, &mut scratch.rem);
+        interreduced[idx].make_monic()?;
     }
 
     interreduced.sort_by(|a, b| order.compare(&a.lm(), &b.lm()));
@@ -733,6 +769,7 @@ fn minimalize_and_interreduce<F: FieldBuffer, const R: usize>(
 fn update_basis_and_pairs<F: FieldBuffer, const R: usize>(
     basis: &mut Vec<OrderedPoly<F, R>>,
     pairs: &mut Vec<CriticalPair<R>>,
+    lcms: &mut Vec<MultiIndex<R>>,
     h: OrderedPoly<F, R>,
     order: &MonomialOrder<R>,
     limits: Limits,
@@ -751,7 +788,10 @@ fn update_basis_and_pairs<F: FieldBuffer, const R: usize>(
     });
 
     // Candidate new pairs (i, t) for 0 <= i < t.
-    let mut lcms = try_reserve_vec(t, "buchberger candidate lcms")?;
+    lcms.clear();
+    if lcms.capacity() < t {
+        try_extend_exact(lcms, t, "buchberger candidate lcms")?;
+    }
     for g_i in basis.iter() {
         lcms.push(exponent_lcm(&g_i.lm(), &m_t));
     }
