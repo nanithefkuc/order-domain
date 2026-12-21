@@ -1,6 +1,6 @@
 [package]
 name = "order-domain"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.93"
 description = "Order-domain structures over finite fields: numerical semigroups, monomial grids, affine quotients, Feng-Rao bounds, and evaluation tables"
