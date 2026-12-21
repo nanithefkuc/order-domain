@@ -135,12 +135,16 @@ impl<F: Field> OrderTable<F> {
         let mut expansion_offsets =
             try_reserve_vec(exp_offset_len, "order table expansion offsets")?;
         let mut expansion_terms = try_reserve_vec(total_terms, "order table expansion terms")?;
+        let mut stage_counts =
+            try_vec_with_elem(0_usize, stage_offset_len, "order table stage offsets")?;
         expansion_offsets.push(0);
 
         for cell in cells {
             if let Some((order, lead, terms)) = cell {
-                cell_orders.push(to_u32(*order, "cell order")?);
+                let order_u32 = to_u32(*order, "cell order")?;
+                cell_orders.push(order_u32);
                 cell_leading.push(*lead);
+                stage_counts[*order + 1] += 1;
                 expansion_terms.extend_from_slice(terms);
                 expansion_offsets.push(expansion_terms.len());
             } else {
@@ -151,13 +155,13 @@ impl<F: Field> OrderTable<F> {
         }
 
         canonicalize_expansions(&cell_orders, &expansion_offsets, &mut expansion_terms)?;
-        let stage_csr = build_stage_csr(
+        let stage_csr = build_stage_csr_from_counts(
             row_count,
             col_count,
             syndrome_horizon,
-            stage_offset_len,
             defined_count,
             &cell_orders,
+            stage_counts,
         )?;
 
         Ok(Self {
@@ -253,7 +257,7 @@ impl<F: Field> OrderTable<F> {
     }
 
     /// Validated construction helper from owned cell/expansion CSR buffers.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(dead_code, clippy::too_many_arguments)]
     pub(crate) fn from_validated_csr(
         row_count: usize,
         col_count: usize,
@@ -524,82 +528,60 @@ impl<F: Field> OrderTable<F> {
                 reason: "order table shape exceeds semigroup algebra horizon",
             });
         }
-        let (cell_count, exp_offset_len, _) =
+        let (cell_count, exp_offset_len, stage_offset_len) =
             precheck_dimensions(row_count, col_count, syndrome_horizon, limits)?;
         check_budget::<F>(cell_count, syndrome_horizon, 0, 0, limits)?;
 
         let sg = algebra.semigroup();
-        let mut cell_orders = try_vec_with_elem(None, cell_count, "order table cell orders")?;
-        let mut cell_leading = try_vec_with_elem(None, cell_count, "order table leading")?;
-        let mut expansion_offsets =
-            try_reserve_vec(exp_offset_len, "order table expansion offsets")?;
-        let mut expansion_terms: Vec<(u32, Elem<F>)> = Vec::new();
-        let mut defined_count = 0_usize;
-
-        expansion_offsets.push(0);
+        let mut builder = OrderTableBuilder::<F>::new(
+            row_count,
+            col_count,
+            syndrome_horizon,
+            cell_count,
+            exp_offset_len,
+            stage_offset_len,
+        )?;
         for i in 0..row_count {
             let gamma_i = sg.nongap(i);
-            for j in 0..col_count {
-                let cell_idx = i * col_count + j;
+            let row_base = i * col_count;
+            let last_nongap = sg.nongap(col_count - 1);
+            let row_sum_safe = gamma_i.checked_add(last_nongap).is_some();
+            let mut j = 0_usize;
+            while j < col_count {
+                let cell_idx = row_base + j;
+                if j < i && j < row_count && i < col_count {
+                    let mirrored = builder.try_mirror_cell(j * col_count + i, cell_idx, limits)?;
+                    if !mirrored
+                        && row_sum_safe
+                        && gamma_i + sg.nongap(j) > sg.nongap(syndrome_horizon - 1)
+                    {
+                        builder.pad_row_absent(col_count - j);
+                        break;
+                    }
+                    builder.push_offset();
+                    j += 1;
+                    continue;
+                }
+
                 let gamma_j = sg.nongap(j);
                 let target_val = checked_add(gamma_i, gamma_j, "semigroup cell order")?;
                 if let Some(target_idx) = sg.index_of(target_val)
                     && target_idx < syndrome_horizon
                 {
                     let terms = algebra.multiply_basis(i, j)?;
-                    let mut lead_coeff: Option<Elem<F>> = None;
-                    for (idx, coeff) in terms {
-                        if idx > target_idx {
-                            return Err(Error::InvalidOrderTable {
-                                reason: "semigroup expansion contains term above leading order",
-                            });
-                        }
-                        if idx == target_idx {
-                            lead_coeff = Some(coeff);
-                        } else if !coeff.is_zero() {
-                            expansion_terms
-                                .try_reserve(1)
-                                .map_err(|_| Error::ReserveFailed {
-                                    bytes: size_of::<(u32, Elem<F>)>(),
-                                })?;
-                            expansion_terms
-                                .push((to_u32(idx, "order table expansion term")?, coeff));
-                        }
-                    }
-                    let Some(lead) = lead_coeff else {
-                        return Err(Error::InvalidOrderTable {
-                            reason: "semigroup expansion missing leading witness term",
-                        });
-                    };
-                    if lead.is_zero() {
-                        return Err(Error::InvalidOrderTable {
-                            reason: "semigroup expansion has zero leading witness",
-                        });
-                    }
-                    defined_count += 1;
-                    let total_rels = checked_add(
-                        defined_count,
-                        expansion_terms.len(),
-                        "order table relations",
-                    )?;
-                    limits.check_relations(total_rels)?;
-                    cell_orders[cell_idx] = Some(target_idx);
-                    cell_leading[cell_idx] = Some(lead);
+                    builder.record_semigroup_cell(cell_idx, target_idx, &terms, limits)?;
+                    builder.push_offset();
+                    j += 1;
+                } else if row_sum_safe {
+                    builder.pad_row_absent(col_count - j);
+                    break;
+                } else {
+                    builder.push_offset();
+                    j += 1;
                 }
-                expansion_offsets.push(expansion_terms.len());
             }
         }
-
-        Self::from_validated_csr(
-            row_count,
-            col_count,
-            syndrome_horizon,
-            &cell_orders,
-            &cell_leading,
-            expansion_offsets,
-            expansion_terms,
-            limits,
-        )
+        builder.finish(limits)
     }
 }
 
@@ -645,93 +627,271 @@ impl<F: FieldBuffer> OrderTable<F> {
                 reason: "order table shape exceeds quotient basis size",
             });
         }
-        let (cell_count, exp_offset_len, _) =
+        let (cell_count, exp_offset_len, stage_offset_len) =
             precheck_dimensions(row_count, col_count, syndrome_horizon, limits)?;
         check_budget::<F>(cell_count, syndrome_horizon, 0, 0, limits)?;
 
-        let mut cell_orders = try_vec_with_elem(None, cell_count, "order table cell orders")?;
-        let mut cell_leading = try_vec_with_elem(None, cell_count, "order table leading")?;
-        let mut expansion_offsets =
-            try_reserve_vec(exp_offset_len, "order table expansion offsets")?;
-        let mut expansion_terms: Vec<(u32, Elem<F>)> = Vec::new();
-        let mut defined_count = 0_usize;
-
-        expansion_offsets.push(0);
+        let mut builder = OrderTableBuilder::<F>::new(
+            row_count,
+            col_count,
+            syndrome_horizon,
+            cell_count,
+            exp_offset_len,
+            stage_offset_len,
+        )?;
         for i in 0..row_count {
             let mi = grid.monomial(i);
+            let row_base = i * col_count;
             for j in 0..col_count {
-                let cell_idx = i * col_count + j;
+                let cell_idx = row_base + j;
+                if j < i && j < row_count && i < col_count {
+                    let _ = builder.try_mirror_cell(j * col_count + i, cell_idx, limits)?;
+                    builder.push_offset();
+                    continue;
+                }
+
                 let sum = mi
                     .checked_add(grid.monomial(j))
                     .ok_or(Error::GeometryOverflow {
                         resource: "quotient cell sum",
                     })?;
                 if let Some(reduction) = quotient.try_reduce_exponent(&sum) {
-                    match reduction {
-                        Reduction::Monomial(idx_u32, coeff) => {
-                            let idx = idx_u32 as usize;
-                            if !coeff.is_zero() && idx < syndrome_horizon {
-                                defined_count += 1;
-                                limits.check_relations(checked_add(
-                                    defined_count,
-                                    expansion_terms.len(),
-                                    "order table relations",
-                                )?)?;
-                                cell_orders[cell_idx] = Some(idx);
-                                cell_leading[cell_idx] = Some(coeff);
-                            }
-                        }
-                        Reduction::LinearCombination(terms) => {
-                            let mut lead: Option<(usize, Elem<F>)> = None;
-                            for &(idx_u32, coeff) in terms {
-                                if !coeff.is_zero() {
-                                    let idx = idx_u32 as usize;
-                                    match lead {
-                                        Some((cur, _)) if cur >= idx => {}
-                                        _ => lead = Some((idx, coeff)),
-                                    }
-                                }
-                            }
-                            if let Some((lead_idx, lead_coeff)) = lead
-                                && lead_idx < syndrome_horizon
-                            {
-                                for &(idx_u32, coeff) in terms {
-                                    let idx = idx_u32 as usize;
-                                    if idx < lead_idx && !coeff.is_zero() {
-                                        expansion_terms.try_reserve(1).map_err(|_| {
-                                            Error::ReserveFailed {
-                                                bytes: size_of::<(u32, Elem<F>)>(),
-                                            }
-                                        })?;
-                                        expansion_terms.push((idx_u32, coeff));
-                                    }
-                                }
-                                defined_count += 1;
-                                limits.check_relations(checked_add(
-                                    defined_count,
-                                    expansion_terms.len(),
-                                    "order table relations",
-                                )?)?;
-                                cell_orders[cell_idx] = Some(lead_idx);
-                                cell_leading[cell_idx] = Some(lead_coeff);
-                            }
-                        }
-                    }
+                    builder.record_reduction_cell(cell_idx, reduction, limits)?;
                 }
-                expansion_offsets.push(expansion_terms.len());
+                builder.push_offset();
             }
         }
+        builder.finish(limits)
+    }
+}
 
-        Self::from_validated_csr(
+struct OrderTableBuilder<F: Field> {
+    row_count: usize,
+    col_count: usize,
+    syndrome_horizon: usize,
+    packed_orders: Vec<u32>,
+    packed_leading: Vec<Elem<F>>,
+    expansion_offsets: Vec<usize>,
+    expansion_terms: Vec<(u32, Elem<F>)>,
+    stage_counts: Vec<usize>,
+    defined_count: usize,
+}
+
+impl<F: Field> OrderTableBuilder<F> {
+    fn new(
+        row_count: usize,
+        col_count: usize,
+        syndrome_horizon: usize,
+        cell_count: usize,
+        exp_offset_len: usize,
+        stage_offset_len: usize,
+    ) -> Result<Self, Error> {
+        let mut expansion_offsets =
+            try_reserve_vec(exp_offset_len, "order table expansion offsets")?;
+        expansion_offsets.push(0);
+        Ok(Self {
             row_count,
             col_count,
             syndrome_horizon,
-            &cell_orders,
-            &cell_leading,
+            packed_orders: try_vec_with_elem(ABSENT_ORDER, cell_count, "order table cell orders")?,
+            packed_leading: try_vec_with_elem(Elem::<F>::ZERO, cell_count, "order table leading")?,
             expansion_offsets,
-            expansion_terms,
+            expansion_terms: Vec::new(),
+            stage_counts: try_vec_with_elem(
+                0_usize,
+                stage_offset_len,
+                "order table stage offsets",
+            )?,
+            defined_count: 0,
+        })
+    }
+
+    fn try_mirror_cell(
+        &mut self,
+        mirror_idx: usize,
+        cell_idx: usize,
+        limits: Limits,
+    ) -> Result<bool, Error> {
+        let mirror_order = self.packed_orders[mirror_idx];
+        if mirror_order == ABSENT_ORDER {
+            return Ok(false);
+        }
+        let m_start = self.expansion_offsets[mirror_idx];
+        let m_end = self.expansion_offsets[mirror_idx + 1];
+        let mirror_len = m_end - m_start;
+        self.defined_count += 1;
+        let new_terms_len = checked_add(
+            self.expansion_terms.len(),
+            mirror_len,
+            "order table expansion terms",
+        )?;
+        limits.check_relations(checked_add(
+            self.defined_count,
+            new_terms_len,
+            "order table relations",
+        )?)?;
+        if mirror_len > 0 {
+            reserve_terms(&mut self.expansion_terms, mirror_len)?;
+            self.expansion_terms.extend_from_within(m_start..m_end);
+        }
+        self.packed_orders[cell_idx] = mirror_order;
+        self.packed_leading[cell_idx] = self.packed_leading[mirror_idx];
+        self.stage_counts[mirror_order as usize + 1] += 1;
+        Ok(true)
+    }
+
+    fn record_semigroup_cell(
+        &mut self,
+        cell_idx: usize,
+        target_idx: usize,
+        terms: &[(usize, Elem<F>)],
+        limits: Limits,
+    ) -> Result<(), Error> {
+        let term_start = self.expansion_terms.len();
+        let mut lead_coeff: Option<Elem<F>> = None;
+        for &(idx, coeff) in terms {
+            if idx > target_idx {
+                return Err(Error::InvalidOrderTable {
+                    reason: "semigroup expansion contains term above leading order",
+                });
+            }
+            if idx == target_idx {
+                lead_coeff = Some(coeff);
+            } else if !coeff.is_zero() {
+                reserve_terms(&mut self.expansion_terms, 1)?;
+                self.expansion_terms
+                    .push((to_u32(idx, "order table expansion term")?, coeff));
+            }
+        }
+        let Some(lead) = lead_coeff else {
+            return Err(Error::InvalidOrderTable {
+                reason: "semigroup expansion missing leading witness term",
+            });
+        };
+        if lead.is_zero() {
+            return Err(Error::InvalidOrderTable {
+                reason: "semigroup expansion has zero leading witness",
+            });
+        }
+        canonicalize_expansion_slice(&mut self.expansion_terms[term_start..])?;
+        self.defined_count += 1;
+        limits.check_relations(checked_add(
+            self.defined_count,
+            self.expansion_terms.len(),
+            "order table relations",
+        )?)?;
+        self.packed_orders[cell_idx] = to_u32(target_idx, "cell order")?;
+        self.packed_leading[cell_idx] = lead;
+        self.stage_counts[target_idx + 1] += 1;
+        Ok(())
+    }
+
+    fn push_offset(&mut self) {
+        self.expansion_offsets.push(self.expansion_terms.len());
+    }
+
+    fn pad_row_absent(&mut self, remaining: usize) {
+        let cur = self.expansion_terms.len();
+        self.expansion_offsets
+            .resize(self.expansion_offsets.len() + remaining, cur);
+    }
+
+    fn finish(self, limits: Limits) -> Result<OrderTable<F>, Error> {
+        let cell_count = self.packed_orders.len();
+        check_budget::<F>(
+            cell_count,
+            self.syndrome_horizon,
+            self.defined_count,
+            self.expansion_terms.len(),
             limits,
-        )
+        )?;
+        let kind = check_monotonicity_and_classify(self.row_count, self.col_count, |idx| {
+            let raw = self.packed_orders[idx];
+            (raw != ABSENT_ORDER).then_some(raw as usize)
+        })?;
+        let stage_csr = build_stage_csr_from_counts(
+            self.row_count,
+            self.col_count,
+            self.syndrome_horizon,
+            self.defined_count,
+            &self.packed_orders,
+            self.stage_counts,
+        )?;
+
+        Ok(OrderTable {
+            kind,
+            row_count: self.row_count,
+            col_count: self.col_count,
+            syndrome_horizon: self.syndrome_horizon,
+            cell_orders: self.packed_orders,
+            cell_leading: self.packed_leading,
+            stage_offsets: stage_csr.offsets,
+            stage_cells: stage_csr.cells,
+            expansion_offsets: self.expansion_offsets,
+            expansion_terms: self.expansion_terms,
+            max_nu: stage_csr.max_nu,
+        })
+    }
+}
+
+impl<F: FieldBuffer> OrderTableBuilder<F> {
+    fn record_reduction_cell(
+        &mut self,
+        cell_idx: usize,
+        reduction: Reduction<'_, F>,
+        limits: Limits,
+    ) -> Result<(), Error> {
+        match reduction {
+            Reduction::Monomial(idx_u32, coeff) => {
+                let idx = idx_u32 as usize;
+                if !coeff.is_zero() && idx < self.syndrome_horizon {
+                    self.defined_count += 1;
+                    limits.check_relations(checked_add(
+                        self.defined_count,
+                        self.expansion_terms.len(),
+                        "order table relations",
+                    )?)?;
+                    self.packed_orders[cell_idx] = idx_u32;
+                    self.packed_leading[cell_idx] = coeff;
+                    self.stage_counts[idx + 1] += 1;
+                }
+            }
+            Reduction::LinearCombination(terms) => {
+                let mut lead: Option<(usize, Elem<F>)> = None;
+                for &(idx_u32, coeff) in terms {
+                    if !coeff.is_zero() {
+                        let idx = idx_u32 as usize;
+                        match lead {
+                            Some((cur, _)) if cur >= idx => {}
+                            _ => lead = Some((idx, coeff)),
+                        }
+                    }
+                }
+                if let Some((lead_idx, lead_coeff)) = lead
+                    && lead_idx < self.syndrome_horizon
+                {
+                    let term_start = self.expansion_terms.len();
+                    for &(idx_u32, coeff) in terms {
+                        let idx = idx_u32 as usize;
+                        if idx < lead_idx && !coeff.is_zero() {
+                            reserve_terms(&mut self.expansion_terms, 1)?;
+                            self.expansion_terms.push((idx_u32, coeff));
+                        }
+                    }
+                    canonicalize_expansion_slice(&mut self.expansion_terms[term_start..])?;
+                    self.defined_count += 1;
+                    limits.check_relations(checked_add(
+                        self.defined_count,
+                        self.expansion_terms.len(),
+                        "order table relations",
+                    )?)?;
+                    self.packed_orders[cell_idx] = to_u32(lead_idx, "cell order")?;
+                    self.packed_leading[cell_idx] = lead_coeff;
+                    self.stage_counts[lead_idx + 1] += 1;
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -996,16 +1156,29 @@ fn pack_cell_arrays<F: Field>(
     Ok((orders, leading))
 }
 
-fn canonicalize_expansions<F: Field>(
-    cell_orders: &[u32],
-    expansion_offsets: &[usize],
-    expansion_terms: &mut [(u32, Elem<F>)],
+fn reserve_terms<F: Field>(
+    terms: &mut Vec<(u32, Elem<F>)>,
+    additional: usize,
 ) -> Result<(), Error> {
-    for (idx, &order) in cell_orders.iter().enumerate() {
-        if order == ABSENT_ORDER {
-            continue;
+    if terms.capacity() - terms.len() >= additional {
+        return Ok(());
+    }
+    let bytes = checked_mul(
+        additional,
+        size_of::<(u32, Elem<F>)>(),
+        "order table expansion terms",
+    )?;
+    terms
+        .try_reserve(additional)
+        .map_err(|_| Error::ReserveFailed { bytes })
+}
+
+fn canonicalize_expansion_slice<F: Field>(slice: &mut [(u32, Elem<F>)]) -> Result<(), Error> {
+    if slice.len() > 1 {
+        if slice.windows(2).all(|w| w[0].0 > w[1].0) {
+            slice.reverse();
+            return Ok(());
         }
-        let slice = &mut expansion_terms[expansion_offsets[idx]..expansion_offsets[idx + 1]];
         if !slice.is_sorted_by_key(|term| term.0) {
             slice.sort_unstable_by_key(|term| term.0);
         }
@@ -1018,27 +1191,35 @@ fn canonicalize_expansions<F: Field>(
     Ok(())
 }
 
+fn canonicalize_expansions<F: Field>(
+    cell_orders: &[u32],
+    expansion_offsets: &[usize],
+    expansion_terms: &mut [(u32, Elem<F>)],
+) -> Result<(), Error> {
+    for (idx, &order) in cell_orders.iter().enumerate() {
+        if order == ABSENT_ORDER {
+            continue;
+        }
+        let slice = &mut expansion_terms[expansion_offsets[idx]..expansion_offsets[idx + 1]];
+        canonicalize_expansion_slice(slice)?;
+    }
+    Ok(())
+}
+
 struct StageCsr {
     offsets: Vec<usize>,
     cells: Vec<(u32, u32)>,
     max_nu: usize,
 }
 
-fn build_stage_csr(
+fn build_stage_csr_from_counts(
     row_count: usize,
     col_count: usize,
     syndrome_horizon: usize,
-    stage_offset_len: usize,
     defined_count: usize,
     cell_orders: &[u32],
+    mut stage_offsets: Vec<usize>,
 ) -> Result<StageCsr, Error> {
-    let mut stage_offsets =
-        try_vec_with_elem(0_usize, stage_offset_len, "order table stage offsets")?;
-    for &raw in cell_orders {
-        if raw != ABSENT_ORDER {
-            stage_offsets[raw as usize + 1] += 1;
-        }
-    }
     for u in 0..syndrome_horizon {
         stage_offsets[u + 1] += stage_offsets[u];
     }
@@ -1078,6 +1259,31 @@ fn build_stage_csr(
         cells: stage_cells,
         max_nu,
     })
+}
+
+fn build_stage_csr(
+    row_count: usize,
+    col_count: usize,
+    syndrome_horizon: usize,
+    stage_offset_len: usize,
+    defined_count: usize,
+    cell_orders: &[u32],
+) -> Result<StageCsr, Error> {
+    let mut stage_counts =
+        try_vec_with_elem(0_usize, stage_offset_len, "order table stage offsets")?;
+    for &raw in cell_orders {
+        if raw != ABSENT_ORDER {
+            stage_counts[raw as usize + 1] += 1;
+        }
+    }
+    build_stage_csr_from_counts(
+        row_count,
+        col_count,
+        syndrome_horizon,
+        defined_count,
+        cell_orders,
+        stage_counts,
+    )
 }
 
 fn validate_stage_csr_header(
@@ -1932,5 +2138,102 @@ mod tests {
             OrderTable::from_quotient(&aq2, Limits::default()),
             Err(Error::InvalidOrderTable { .. })
         ));
+    }
+
+    #[test]
+    fn rectangular_semigroup_and_quotient_tables_match_bruteforce_cells() {
+        use crate::quotient::AffineQuotient;
+        use crate::semigroup::{AperyRelations, AperyTerm, NumericalSemigroup, SemigroupAlgebra};
+        use poly_ring::poly::MonomialOrder;
+
+        type F13 = FiniteField<13, 1, Residue>;
+
+        let limits = Limits::default();
+        let sg = NumericalSemigroup::new(&[3, 4], 10, limits).expect("sg");
+        let e5 = Elem::<F13>::from_residue(5).expect("5");
+        let e8 = Elem::<F13>::from_residue(8).expect("8");
+        let e10 = Elem::<F13>::from_residue(10).expect("10");
+        let e11 = Elem::<F13>::from_residue(11).expect("11");
+        let e12 = Elem::<F13>::from_residue(12).expect("12");
+        let rels = AperyRelations::new(
+            &sg,
+            &[
+                (1, 1, &[AperyTerm::new(2, 0, e8)]),
+                (1, 2, &[AperyTerm::new(0, 4, e5), AperyTerm::new(0, 1, e10)]),
+                (
+                    2,
+                    2,
+                    &[AperyTerm::new(1, 4, e12), AperyTerm::new(1, 1, e11)],
+                ),
+            ],
+            limits,
+        )
+        .expect("rels");
+        let alg = SemigroupAlgebra::from_apery(sg.clone(), rels, limits).expect("alg");
+
+        for (rows, cols, horizon) in [(3, 6, 10), (6, 3, 10), (5, 5, 8), (7, 4, 9), (4, 7, 9)] {
+            type OwnedCell = (usize, Elem<F13>, Vec<(u32, Elem<F13>)>);
+            let got = OrderTable::from_semigroup_with_shape(&alg, rows, cols, horizon, limits)
+                .expect("ot");
+            let mut owned_terms: Vec<Option<OwnedCell>> = Vec::new();
+            for i in 0..rows {
+                for j in 0..cols {
+                    let sum = sg.nongap(i) + sg.nongap(j);
+                    if let Some(target_idx) = sg.index_of(sum)
+                        && target_idx < horizon
+                    {
+                        let prod = alg.multiply_basis(i, j).expect("mul");
+                        let mut lead = Elem::<F13>::ZERO;
+                        let mut lower = Vec::new();
+                        for (idx, coeff) in prod {
+                            if idx == target_idx {
+                                lead = coeff;
+                            } else if !coeff.is_zero() {
+                                lower.push((u32::try_from(idx).expect("u32"), coeff));
+                            }
+                        }
+                        owned_terms.push(Some((target_idx, lead, lower)));
+                    } else {
+                        owned_terms.push(None);
+                    }
+                }
+            }
+            let cells: Vec<Option<TestCell<'_, F13>>> = owned_terms
+                .iter()
+                .map(|opt| opt.as_ref().map(|(u, l, t)| (*u, *l, t.as_slice())))
+                .collect();
+            let expected =
+                OrderTable::from_cells(rows, cols, horizon, &cells, limits).expect("brute");
+            assert_eq!(got, expected);
+        }
+
+        // Rectangular quotient table differential check (including mirror symmetry).
+        let aq =
+            AffineQuotient::<F5, 1>::field_equations(MonomialOrder::GradedLex, limits).expect("aq");
+        for (rows, cols, horizon) in [(2, 4, 5), (4, 2, 5), (3, 3, 5)] {
+            let got =
+                OrderTable::from_quotient_with_shape(&aq, rows, cols, horizon, limits).expect("qt");
+            let mut cells = Vec::new();
+            for i in 0..rows {
+                for j in 0..cols {
+                    let sum = aq
+                        .grid()
+                        .monomial(i)
+                        .checked_add(aq.grid().monomial(j))
+                        .expect("sum");
+                    if let Some(crate::quotient::Reduction::Monomial(idx, coeff)) =
+                        aq.try_reduce_exponent(&sum)
+                        && (idx as usize) < horizon
+                    {
+                        cells.push(Some((idx as usize, coeff, &[][..])));
+                    } else {
+                        cells.push(None);
+                    }
+                }
+            }
+            let expected =
+                OrderTable::from_cells(rows, cols, horizon, &cells, limits).expect("brute q");
+            assert_eq!(got, expected);
+        }
     }
 }

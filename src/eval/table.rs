@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use core::fmt;
 use core::marker::PhantomData;
 
-use fgf::{Elem, FieldBuffer, ops};
+use fgf::{Elem, FieldBuffer, FieldElem, ops};
 use poly_ring::poly::MultiIndex;
 
 use crate::bounds::OrderTable;
@@ -176,11 +176,18 @@ impl<F: FieldBuffer> EvaluationTable<F> {
 
         let basis_count = algebra.horizon_count();
         let mut table = Self::allocate_zeroed(basis_count, point_count, limits)?;
-        let live = table.live_bytes();
+        if m1 == 1 {
+            table.fill_basis_row_constant(0, Elem::<F>::ONE);
+            if basis_count > 1 {
+                table.fill_basis_row(1, x_values);
+                for u in 2..basis_count {
+                    table.mul_row_from_earlier_into(u, u - 1, 1);
+                }
+            }
+            return Ok(table);
+        }
 
-        let mut x_buf = try_vec_with_elem(0_u8, live, "evaluation table x buffer")?;
-        ops::pack::<F>(&mut x_buf, x_values);
-
+        let x_table_idx = sg.index_of(m1).filter(|&idx| idx < basis_count);
         for u in 0..basis_count {
             if u == 0 {
                 table.fill_basis_row_constant(0, Elem::<F>::ONE);
@@ -194,6 +201,8 @@ impl<F: FieldBuffer> EvaluationTable<F> {
                     })?;
             if x_power == 0 {
                 table.fill_basis_row(u, psi_values[residue - 1]);
+            } else if residue == 0 && x_power == 1 {
+                table.fill_basis_row(u, x_values);
             } else {
                 let prev_val = checked_add(
                     sg.apery_set()[residue],
@@ -205,13 +214,17 @@ impl<F: FieldBuffer> EvaluationTable<F> {
                         reason: "missing predecessor row in Apery basis",
                     },
                 )?;
-                table.mul_row_with_buf_into(u, prev_idx, &x_buf);
+                let x_idx =
+                    x_table_idx
+                        .filter(|&idx| idx < u)
+                        .ok_or(Error::InvalidEvaluationTable {
+                            reason: "missing x basis row in Apery basis",
+                        })?;
+                table.mul_row_from_earlier_into(u, prev_idx, x_idx);
             }
         }
 
-        if m1 > 1 {
-            table.verify_apery_relations(algebra, apery, &x_buf, psi_values)?;
-        }
+        table.verify_apery_relations(algebra, apery, x_table_idx, x_values, psi_values)?;
 
         Ok(table)
     }
@@ -220,27 +233,57 @@ impl<F: FieldBuffer> EvaluationTable<F> {
         &self,
         algebra: &SemigroupAlgebra<F>,
         apery: &crate::semigroup::AperyRelations<F>,
-        x_buf: &[u8],
+        x_table_idx: Option<usize>,
+        x_values: &[Elem<F>],
         psi_values: &[&[Elem<F>]],
     ) -> Result<(), Error> {
         let sg = algebra.semigroup();
         let m1 = sg.multiplicity();
         let basis_count = self.basis_count;
         let live = self.live_bytes();
+        let pitch = self.pitch_bytes;
 
-        let mut lhs_buf = try_vec_with_elem(0_u8, live, "evaluation table relation lhs")?;
-        let mut rhs_buf = try_vec_with_elem(0_u8, live, "evaluation table relation rhs")?;
-        let mut r1_buf = try_vec_with_elem(0_u8, live, "evaluation table psi1")?;
-        let mut r2_buf = try_vec_with_elem(0_u8, live, "evaluation table psi2")?;
-        let mut term_buf = try_vec_with_elem(0_u8, live, "evaluation table term")?;
-        let mut tmp_buf = try_vec_with_elem(0_u8, live, "evaluation table tmp")?;
+        // Allocate one contiguous 32-byte-aligned, 32-byte-pitched scratch slab:
+        // [0]: lhs, [1]: rhs, [2]: term, [3]: tmp, followed optionally by packed x
+        // and any Apéry generators not already present in `self`.
+        let (slab_rows, x_slab_row, psi_slots, psi_slab_rows, mut slab_buf) =
+            self.alloc_apery_slab(sg, m1, x_table_idx, x_values, psi_values)?;
+        let slab_region_bytes = slab_rows * pitch;
+        let slab_off = aligned_offset(&slab_buf);
+        let slab = &mut slab_buf[slab_off..slab_off + slab_region_bytes];
+
+        let (work, packed_ro) = slab.split_at_mut(4 * pitch);
+        let (lhs_slot, rest) = work.split_at_mut(pitch);
+        let (rhs_slot, rest) = rest.split_at_mut(pitch);
+        let (term_slot, tmp_slot) = rest.split_at_mut(pitch);
+        let lhs_buf = &mut lhs_slot[..live];
+        let rhs_buf = &mut rhs_slot[..live];
+        let term_buf = &mut term_slot[..live];
+        let tmp_buf = &mut tmp_slot[..live];
+
+        let ro_row = |table_idx: Option<usize>, slab_row: Option<usize>| -> &[u8] {
+            if let Some(idx) = table_idx {
+                self.basis_row(idx)
+            } else {
+                let slot = slab_row.expect("slab slot assigned for out-of-table row") - 4;
+                let start = slot * pitch;
+                &packed_ro[start..start + live]
+            }
+        };
+        let x_buf = ro_row(x_table_idx, x_slab_row);
+
+        let mut in_table_terms: Vec<(usize, Elem<F>)> = Vec::new();
+        let mut out_terms: Vec<(usize, usize, Elem<F>)> = Vec::new();
+        reserve_apery_term_buffers(apery, m1, &mut in_table_terms, &mut out_terms)?;
 
         for r1 in 1..m1 {
-            ops::pack::<F>(&mut r1_buf, psi_values[r1 - 1]);
+            let r1_buf = ro_row(psi_slots[r1], psi_slab_rows[r1]);
             for r2 in r1..m1 {
-                ops::pack::<F>(&mut r2_buf, psi_values[r2 - 1]);
-                ops::mul_elementwise_into::<F>(&mut lhs_buf, &r1_buf, &r2_buf);
-                rhs_buf.fill(0);
+                let r2_buf = ro_row(psi_slots[r2], psi_slab_rows[r2]);
+                ops::mul_elementwise_into::<F>(lhs_buf, r1_buf, r2_buf);
+
+                in_table_terms.clear();
+                out_terms.clear();
                 for &term in apery.relation_terms(r1, r2) {
                     let shift = checked_mul(term.x_power(), m1, "apery relation order")?;
                     let val =
@@ -248,24 +291,54 @@ impl<F: FieldBuffer> EvaluationTable<F> {
                     if let Some(basis_idx) = sg.index_of(val)
                         && basis_idx < basis_count
                     {
-                        ops::mul_add_gather::<F>(
-                            &mut rhs_buf,
-                            &[term.coeff()],
-                            &[self.basis_row(basis_idx)],
-                        );
+                        in_table_terms.push((basis_idx, term.coeff()));
                     } else {
-                        eval_apery_term_into::<F>(
-                            &mut term_buf,
-                            x_buf,
-                            psi_values,
-                            term.residue(),
-                            term.x_power(),
-                            &mut tmp_buf,
-                        );
-                        ops::mul_add_gather::<F>(&mut rhs_buf, &[term.coeff()], &[&term_buf]);
+                        out_terms.push((term.residue(), term.x_power(), term.coeff()));
                     }
                 }
-                if !ops::is_equal::<F>(&lhs_buf, &rhs_buf) {
+
+                if in_table_terms.is_empty() {
+                    rhs_buf.fill(0);
+                } else {
+                    self.fold_terms_into(rhs_buf, &in_table_terms);
+                }
+                for &(residue, x_power, coeff) in &out_terms {
+                    let psi_row =
+                        (residue != 0).then(|| ro_row(psi_slots[residue], psi_slab_rows[residue]));
+                    let direct_row = if x_power == 0 {
+                        psi_row
+                    } else if residue == 0 {
+                        x_power
+                            .checked_mul(m1)
+                            .and_then(|v| sg.index_of(v))
+                            .filter(|&i| i < basis_count)
+                            .map(|i| self.basis_row(i))
+                    } else {
+                        None
+                    };
+                    let src_row = if let Some(row) = direct_row {
+                        row
+                    } else {
+                        eval_apery_term_packed_into::<F>(
+                            term_buf,
+                            tmp_buf,
+                            self,
+                            sg,
+                            m1,
+                            basis_count,
+                            x_buf,
+                            psi_row,
+                            x_power,
+                        );
+                        &*term_buf
+                    };
+                    if coeff.is_one() {
+                        ops::add_assign::<F>(rhs_buf, src_row);
+                    } else {
+                        ops::mul_add::<F>(rhs_buf, coeff, src_row);
+                    }
+                }
+                if !ops::is_equal::<F>(lhs_buf, rhs_buf) {
                     return Err(Error::InvalidEvaluationTable {
                         reason: "evaluations violate Apery algebra relations",
                     });
@@ -273,6 +346,72 @@ impl<F: FieldBuffer> EvaluationTable<F> {
             }
         }
         Ok(())
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn alloc_apery_slab(
+        &self,
+        sg: &crate::semigroup::NumericalSemigroup,
+        m1: usize,
+        x_table_idx: Option<usize>,
+        x_values: &[Elem<F>],
+        psi_values: &[&[Elem<F>]],
+    ) -> Result<
+        (
+            usize,
+            Option<usize>,
+            Vec<Option<usize>>,
+            Vec<Option<usize>>,
+            Vec<u8>,
+        ),
+        Error,
+    > {
+        let basis_count = self.basis_count;
+        let live = self.live_bytes();
+        let pitch = self.pitch_bytes;
+        let mut psi_slots: Vec<Option<usize>> =
+            try_vec_with_elem(None, m1, "evaluation table psi slots")?;
+        let mut slab_rows = 4_usize;
+        let x_slab_row = if x_table_idx.is_none() {
+            let slot = slab_rows;
+            slab_rows = checked_add(slab_rows, 1, "evaluation table scratch rows")?;
+            Some(slot)
+        } else {
+            None
+        };
+        let mut psi_slab_rows: Vec<Option<usize>> =
+            try_vec_with_elem(None, m1, "evaluation table psi slab slots")?;
+        for r in 1..m1 {
+            if let Some(idx) = sg.index_of(sg.apery_set()[r]).filter(|&i| i < basis_count) {
+                psi_slots[r] = Some(idx);
+            } else {
+                psi_slab_rows[r] = Some(slab_rows);
+                slab_rows = checked_add(slab_rows, 1, "evaluation table scratch rows")?;
+            }
+        }
+
+        let slab_region_bytes = checked_mul(slab_rows, pitch, "evaluation table scratch bytes")?;
+        let slab_backing_bytes = checked_add(
+            slab_region_bytes,
+            ALIGN - 1,
+            "evaluation table scratch backing bytes",
+        )?;
+        let mut slab_buf =
+            try_vec_with_elem(0_u8, slab_backing_bytes, "evaluation table scratch slab")?;
+        let slab_off = aligned_offset(&slab_buf);
+        let slab = &mut slab_buf[slab_off..slab_off + slab_region_bytes];
+
+        if let Some(slot) = x_slab_row {
+            let start = slot * pitch;
+            ops::pack::<F>(&mut slab[start..start + live], x_values);
+        }
+        for r in 1..m1 {
+            if let Some(slot) = psi_slab_rows[r] {
+                let start = slot * pitch;
+                ops::pack::<F>(&mut slab[start..start + live], psi_values[r - 1]);
+            }
+        }
+        Ok((slab_rows, x_slab_row, psi_slots, psi_slab_rows, slab_buf))
     }
 
     /// Construct an evaluation table by evaluating an [`AffineQuotient`] monomial
@@ -315,17 +454,58 @@ impl<F: FieldBuffer> EvaluationTable<F> {
 
         let mut table = Self::allocate_zeroed(basis_count, point_count, limits)?;
         let live = table.live_bytes();
+        let pitch = table.pitch_bytes;
 
-        let mut coord_bufs = try_reserve_vec(R, "evaluation table coordinate buffers")?;
+        let mut axis_rows: [Option<usize>; R] = [None; R];
         let mut coord_elems = try_reserve_vec(point_count, "evaluation table coord scalars")?;
+        for b in 0..basis_count {
+            let exps = grid.monomial(b).exponents();
+            let nnz = exps.iter().filter(|&&e| e > 0).count();
+            if nnz == 1
+                && let Some((axis, &val)) = exps.iter().enumerate().find(|&(_, &e)| e > 0)
+                && val == 1
+            {
+                axis_rows[axis] = Some(b);
+            }
+        }
+        let mut slab_count = 0_usize;
+        let mut axis_slab: [Option<usize>; R] = [None; R];
+        for axis in 0..R {
+            if axis_rows[axis].is_none() {
+                axis_slab[axis] = Some(slab_count);
+                slab_count += 1;
+            }
+        }
+        let slab_region_bytes = checked_mul(slab_count, pitch, "evaluation table coord bytes")?;
+        let slab_backing_bytes = if slab_count == 0 {
+            0
+        } else {
+            checked_add(
+                slab_region_bytes,
+                ALIGN - 1,
+                "evaluation table coord backing bytes",
+            )?
+        };
+        let mut coord_slab =
+            try_vec_with_elem(0_u8, slab_backing_bytes, "evaluation table coordinate slab")?;
+        let slab_off = if slab_count == 0 {
+            0
+        } else {
+            aligned_offset(&coord_slab)
+        };
+        let slab = &mut coord_slab[slab_off..slab_off + slab_region_bytes];
+
         for axis in 0..R {
             coord_elems.clear();
             for pt in points {
                 coord_elems.push(pt[axis]);
             }
-            let mut buf = try_vec_with_elem(0_u8, live, "evaluation table coordinate row")?;
-            ops::pack::<F>(&mut buf, &coord_elems);
-            coord_bufs.push(buf);
+            if let Some(row_idx) = axis_rows[axis] {
+                table.fill_basis_row(row_idx, &coord_elems);
+            } else if let Some(slot) = axis_slab[axis] {
+                let start = slot * pitch;
+                ops::pack::<F>(&mut slab[start..start + live], &coord_elems);
+            }
         }
 
         for b in 0..basis_count {
@@ -334,6 +514,9 @@ impl<F: FieldBuffer> EvaluationTable<F> {
                 table.fill_basis_row_constant(b, Elem::<F>::ONE);
                 continue;
             };
+            if val == 1 && exps.iter().enumerate().all(|(k, &e)| k == axis || e == 0) {
+                continue;
+            }
             let mut pred_exps = *exps;
             pred_exps[axis] = val - 1;
             let pred_idx = grid
@@ -342,7 +525,12 @@ impl<F: FieldBuffer> EvaluationTable<F> {
                 .ok_or(Error::InvalidOrder {
                     reason: "monomial grid lacks order-preceding divisor",
                 })?;
-            table.mul_row_with_buf_into(b, pred_idx, &coord_bufs[axis]);
+            if let Some(axis_idx) = axis_rows[axis] {
+                table.mul_basis_rows_into(b, pred_idx, axis_idx);
+            } else if let Some(slot) = axis_slab[axis] {
+                let start = slot * pitch;
+                table.mul_row_with_buf_into(b, pred_idx, &slab[start..start + live]);
+            }
         }
 
         Ok(table)
@@ -375,8 +563,21 @@ impl<F: FieldBuffer> EvaluationTable<F> {
             });
         }
 
-        let mut scratch_lhs = eval.alloc_row_scratch()?;
-        let mut scratch_rhs = eval.alloc_row_scratch()?;
+        let live = eval.live_bytes();
+        let pitch = eval.pitch_bytes;
+        let scratch_region_bytes = checked_mul(2, pitch, "evaluation table scratch bytes")?;
+        let scratch_backing_bytes = checked_add(
+            scratch_region_bytes,
+            ALIGN - 1,
+            "evaluation table scratch backing bytes",
+        )?;
+        let mut scratch_buf =
+            try_vec_with_elem(0_u8, scratch_backing_bytes, "evaluation table scratch rows")?;
+        let scratch_off = aligned_offset(&scratch_buf);
+        let (lhs_slot, rhs_slot) =
+            scratch_buf[scratch_off..scratch_off + scratch_region_bytes].split_at_mut(pitch);
+        let scratch_lhs = &mut lhs_slot[..live];
+        let scratch_rhs = &mut rhs_slot[..live];
         let mut terms: Vec<(usize, Elem<F>)> = Vec::new();
 
         for i in 0..table.row_count() {
@@ -410,7 +611,7 @@ impl<F: FieldBuffer> EvaluationTable<F> {
                     terms.push((idx, coeff));
                 }
                 terms.push((order, lead));
-                eval.check_product_matches_terms(i, j, &terms, &mut scratch_lhs, &mut scratch_rhs)?;
+                eval.check_product_matches_terms(i, j, &terms, scratch_lhs, scratch_rhs)?;
             }
         }
 
@@ -543,7 +744,14 @@ impl<F: FieldBuffer> EvaluationTable<F> {
             "EvaluationTable::fill_basis_row_constant: basis index {basis} out of bounds for {} basis rows",
             self.basis_count,
         );
-        for chunk in self.basis_row_mut(basis).chunks_exact_mut(F::BYTES) {
+        let row = self.basis_row_mut(basis);
+        if F::BYTES == 1 {
+            let mut byte = [0_u8; 1];
+            F::encode(&mut byte, value);
+            row.fill(byte[0]);
+            return;
+        }
+        for chunk in row.chunks_exact_mut(F::BYTES) {
             F::encode(chunk, value);
         }
     }
@@ -640,8 +848,28 @@ impl<F: FieldBuffer> EvaluationTable<F> {
 
     /// Allocates a single live-row scratch buffer (`point_count() * F::BYTES`
     /// bytes) for relation validation.
+    #[allow(dead_code)]
     pub(crate) fn alloc_row_scratch(&self) -> Result<Vec<u8>, Error> {
         try_vec_with_elem(0_u8, self.live_bytes(), "evaluation table scratch row")
+    }
+
+    /// Computes `row[dst] = row[lhs] * row[rhs]` for `lhs < dst` and `rhs < dst`
+    /// (allowing `lhs == rhs`) with a single contiguous split.
+    #[inline]
+    #[track_caller]
+    fn mul_row_from_earlier_into(&mut self, dst: usize, lhs: usize, rhs: usize) {
+        assert!(
+            lhs < dst && rhs < dst && dst < self.basis_count,
+            "EvaluationTable::mul_row_from_earlier_into: invalid indices ({dst}, {lhs}, {rhs}) for {} basis rows",
+            self.basis_count,
+        );
+        let pitch = self.pitch_bytes;
+        let live = self.live_bytes();
+        let region = &mut self.buf[self.offset..self.offset + self.basis_count * pitch];
+        let (left, right) = region.split_at_mut(dst * pitch);
+        let lhs_row = &left[lhs * pitch..lhs * pitch + live];
+        let rhs_row = &left[rhs * pitch..rhs * pitch + live];
+        ops::mul_elementwise_into::<F>(&mut right[..live], lhs_row, rhs_row);
     }
 
     /// Computes `row[dst] = row[src] * buf` for `src < dst`.
@@ -696,16 +924,29 @@ impl<F: FieldBuffer> EvaluationTable<F> {
     #[allow(dead_code)]
     fn fold_terms_via_offsets(&self, dst: &mut [u8], terms: &[(usize, Elem<F>)]) {
         let region = self.region();
+        let live = dst.len();
         let mut coeffs = [Elem::<F>::ZERO; GATHER_CHUNK_LEN];
         let mut offsets = [0_u32; GATHER_CHUNK_LEN];
         for (chunk_idx, chunk) in terms.chunks(GATHER_CHUNK_LEN).enumerate() {
             let count = chunk.len();
+            let mut all_unit = true;
             for (slot, &(basis, coeff)) in chunk.iter().enumerate() {
                 coeffs[slot] = coeff;
                 offsets[slot] = u32::try_from(basis * self.pitch_bytes)
                     .expect("row offset verified to fit u32");
+                all_unit &= coeff.is_one();
             }
-            if chunk_idx == 0 {
+            if all_unit {
+                if chunk_idx == 0 {
+                    let first = offsets[0] as usize;
+                    dst.copy_from_slice(&region[first..first + live]);
+                    if count > 1 {
+                        ops::add_gather_offsets::<F>(dst, &offsets[1..count], region);
+                    }
+                } else {
+                    ops::add_gather_offsets::<F>(dst, &offsets[..count], region);
+                }
+            } else if chunk_idx == 0 {
                 ops::mul_into_gather_offsets::<F>(dst, &coeffs[..count], &offsets[..count], region);
             } else {
                 ops::mul_add_gather_offsets::<F>(dst, &coeffs[..count], &offsets[..count], region);
@@ -719,11 +960,22 @@ impl<F: FieldBuffer> EvaluationTable<F> {
         let mut rows: [&[u8]; GATHER_CHUNK_LEN] = [&[]; GATHER_CHUNK_LEN];
         for (chunk_idx, chunk) in terms.chunks(GATHER_CHUNK_LEN).enumerate() {
             let count = chunk.len();
+            let mut all_unit = true;
             for (slot, &(basis, coeff)) in chunk.iter().enumerate() {
                 coeffs[slot] = coeff;
                 rows[slot] = self.basis_row(basis);
+                all_unit &= coeff.is_one();
             }
-            if chunk_idx == 0 {
+            if all_unit {
+                if chunk_idx == 0 {
+                    dst.copy_from_slice(rows[0]);
+                    if count > 1 {
+                        ops::add_gather::<F>(dst, &rows[1..count]);
+                    }
+                } else {
+                    ops::add_gather::<F>(dst, &rows[..count]);
+                }
+            } else if chunk_idx == 0 {
                 ops::mul_into_gather::<F>(dst, &coeffs[..count], &rows[..count]);
             } else {
                 ops::mul_add_gather::<F>(dst, &coeffs[..count], &rows[..count]);
@@ -782,24 +1034,85 @@ impl<F: FieldBuffer> EvaluationTable<F> {
     }
 }
 
-fn eval_apery_term_into<F: FieldBuffer>(
+fn reserve_apery_term_buffers<F: FieldBuffer>(
+    apery: &crate::semigroup::AperyRelations<F>,
+    m1: usize,
+    in_table_terms: &mut Vec<(usize, Elem<F>)>,
+    out_terms: &mut Vec<(usize, usize, Elem<F>)>,
+) -> Result<(), Error> {
+    let mut max_rel_len = 0_usize;
+    for r1 in 1..m1 {
+        for r2 in r1..m1 {
+            max_rel_len = max_rel_len.max(apery.relation_terms(r1, r2).len());
+        }
+    }
+    if max_rel_len > 0 {
+        let in_bytes = checked_mul(
+            max_rel_len,
+            core::mem::size_of::<(usize, Elem<F>)>(),
+            "evaluation table in-table terms",
+        )?;
+        in_table_terms
+            .try_reserve_exact(max_rel_len)
+            .map_err(|_| Error::ReserveFailed { bytes: in_bytes })?;
+        let out_bytes = checked_mul(
+            max_rel_len,
+            core::mem::size_of::<(usize, usize, Elem<F>)>(),
+            "evaluation table out-of-table terms",
+        )?;
+        out_terms
+            .try_reserve_exact(max_rel_len)
+            .map_err(|_| Error::ReserveFailed { bytes: out_bytes })?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn eval_apery_term_packed_into<F: FieldBuffer>(
     dst: &mut [u8],
-    x_buf: &[u8],
-    psi_values: &[&[Elem<F>]],
-    residue: usize,
-    x_power: usize,
     tmp: &mut [u8],
+    table: &EvaluationTable<F>,
+    sg: &crate::semigroup::NumericalSemigroup,
+    m1: usize,
+    basis_count: usize,
+    x_buf: &[u8],
+    psi_row: Option<&[u8]>,
+    x_power: usize,
 ) {
-    if residue == 0 {
+    if let Some(row) = psi_row {
+        dst.copy_from_slice(row);
+    } else if F::BYTES == 1 {
+        let mut byte = [0_u8; 1];
+        F::encode(&mut byte, Elem::<F>::ONE);
+        dst.fill(byte[0]);
+    } else {
         for chunk in dst.chunks_exact_mut(F::BYTES) {
             F::encode(chunk, Elem::<F>::ONE);
         }
-    } else {
-        ops::pack::<F>(dst, psi_values[residue - 1]);
     }
-    for _ in 0..x_power {
-        ops::mul_elementwise_into::<F>(tmp, dst, x_buf);
-        dst.copy_from_slice(tmp);
+
+    let mut rem = x_power;
+    while rem > 0 {
+        // Jump by the largest precomputed x^k present in `table` when available.
+        let mut jumped = false;
+        let max_k = rem.min(sg.nongap(basis_count - 1) / m1);
+        for k in (1..=max_k).rev() {
+            if let Some(val) = k.checked_mul(m1)
+                && let Some(idx) = sg.index_of(val)
+                && idx < basis_count
+            {
+                ops::mul_elementwise_into::<F>(tmp, dst, table.basis_row(idx));
+                dst.copy_from_slice(tmp);
+                rem -= k;
+                jumped = true;
+                break;
+            }
+        }
+        if !jumped {
+            ops::mul_elementwise_into::<F>(tmp, dst, x_buf);
+            dst.copy_from_slice(tmp);
+            rem -= 1;
+        }
     }
 }
 
@@ -1162,6 +1475,161 @@ mod tests {
         table.fold_terms_into(&mut buf_offsets, &many_terms);
         table.fold_terms_via_slices(&mut buf_slices, &many_terms);
         assert!(fgf::ops::is_equal::<Mersenne31>(&buf_offsets, &buf_slices));
+
+        // Verify all-unit multi-chunk (> 16) fold including duplicate basis indices.
+        let unit_terms: Vec<(usize, Elem<Mersenne31>)> = (0..20_usize)
+            .map(|k| (k % 6, Elem::<Mersenne31>::ONE))
+            .collect();
+        table.fold_terms_into(&mut buf_offsets, &unit_terms);
+        table.fold_terms_via_slices(&mut buf_slices, &unit_terms);
+        assert!(fgf::ops::is_equal::<Mersenne31>(&buf_offsets, &buf_slices));
+        for p in 0..pts {
+            let mut expected = Elem::<Mersenne31>::ZERO;
+            for &(idx, c) in &unit_terms {
+                expected += c * table.eval_at(idx, p);
+            }
+            assert_eq!(
+                Mersenne31::decode(&buf_offsets[p * 4..(p + 1) * 4]),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn from_apery_values_truncated_horizon_uses_aligned_slab() {
+        use crate::semigroup::{NumericalSemigroup, SemigroupAlgebra};
+
+        type Gf16 = FiniteField<2, 4, Polynomial<0x13>>;
+
+        let HermitianSetup {
+            alg,
+            xs,
+            psis: [y1, y2, y3],
+        } = hermitian_gf16_setup();
+        // Truncate to horizon = 1 so x and all psi_r fall outside `table` and use the slab.
+        let sg1 = NumericalSemigroup::new(&[4, 5], 1, Limits::default()).expect("sg1");
+        let alg1 = SemigroupAlgebra::from_apery(
+            sg1,
+            alg.apery_relations().expect("apery").clone(),
+            Limits::default(),
+        )
+        .expect("alg1");
+        let t1 = EvaluationTable::from_apery_values(
+            &alg1,
+            &xs,
+            &[y1.as_slice(), y2.as_slice(), y3.as_slice()],
+            Limits::default(),
+        )
+        .expect("horizon 1 valid");
+        assert_eq!(t1.basis_count(), 1);
+        assert_eq!(t1.pitch_bytes() % ALIGN, 0);
+        assert!(t1.region().as_ptr().addr().is_multiple_of(ALIGN));
+
+        // Truncate to horizon = 4 (nongaps [0, 4, 5, 8]) so x and psi_1 are in-table while
+        // psi_2, psi_3, and x^5 hit the slab / jump-by-precomputed-power paths.
+        let sg4 = NumericalSemigroup::new(&[4, 5], 4, Limits::default()).expect("sg4");
+        let alg4 = SemigroupAlgebra::from_apery(
+            sg4,
+            alg.apery_relations().expect("apery").clone(),
+            Limits::default(),
+        )
+        .expect("alg4");
+        let t4 = EvaluationTable::from_apery_values(
+            &alg4,
+            &xs,
+            &[y1.as_slice(), y2.as_slice(), y3.as_slice()],
+            Limits::default(),
+        )
+        .expect("horizon 4 valid");
+        assert_eq!(t4.basis_count(), 4);
+        for p in 0..64 {
+            assert_eq!(t4.eval_at(0, p), Elem::<Gf16>::ONE);
+            assert_eq!(t4.eval_at(1, p), xs[p]);
+            assert_eq!(t4.eval_at(2, p), y1[p]);
+            assert_eq!(t4.eval_at(3, p), xs[p] * xs[p]);
+        }
+    }
+
+    #[test]
+    fn from_apery_values_prime_field_non_unit_coeffs() {
+        use crate::semigroup::{AperyRelations, AperyTerm, NumericalSemigroup, SemigroupAlgebra};
+        use fgf::prime::Residue;
+
+        type F13 = FiniteField<13, 1, Residue>;
+
+        // Prime-field <3, 4> over F_13 with non-unit coefficients exercises mixed gather/mul_add.
+        let sg_prime = NumericalSemigroup::new(&[3, 4], 7, Limits::default()).expect("sg34");
+        let e5 = Elem::<F13>::from_residue(5).expect("f13");
+        let e8 = Elem::<F13>::from_residue(8).expect("f13");
+        let e10 = Elem::<F13>::from_residue(10).expect("f13");
+        let e11 = Elem::<F13>::from_residue(11).expect("f13");
+        let e12 = Elem::<F13>::from_residue(12).expect("f13");
+        let rels34 = AperyRelations::new(
+            &sg_prime,
+            &[
+                (1, 1, &[AperyTerm::new(2, 0, e8)]),
+                (1, 2, &[AperyTerm::new(0, 4, e5), AperyTerm::new(0, 1, e10)]),
+                (
+                    2,
+                    2,
+                    &[AperyTerm::new(1, 4, e12), AperyTerm::new(1, 1, e11)],
+                ),
+            ],
+            Limits::default(),
+        )
+        .expect("rels34");
+        let alg_prime =
+            SemigroupAlgebra::from_apery(sg_prime, rels34, Limits::default()).expect("alg34");
+        let mut xs13 = Vec::new();
+        let mut p1 = Vec::new();
+        let mut p2 = Vec::new();
+        for xv in 0..13_u64 {
+            let x = Elem::<F13>::from_residue(xv).expect("f13");
+            let rhs = x * x * x * x + Elem::<F13>::from_residue(2).expect("f13") * x;
+            for yv in 0..13_u64 {
+                let y = Elem::<F13>::from_residue(yv).expect("f13");
+                if y * y * y == rhs {
+                    xs13.push(x);
+                    p1.push(y);
+                    p2.push(e5 * y * y);
+                }
+            }
+        }
+        assert_ne!(xs13.len(), 0);
+        let ev13 = EvaluationTable::from_apery_values(
+            &alg_prime,
+            &xs13,
+            &[p1.as_slice(), p2.as_slice()],
+            Limits::default(),
+        )
+        .expect("f13 apery valid");
+        let live = ev13.live_bytes();
+        let pitch = ev13.pitch_bytes();
+        assert_eq!(pitch % ALIGN, 0);
+        for b in 0..ev13.basis_count() {
+            let start = b * pitch;
+            assert!(
+                ev13.region()[start + live..start + pitch]
+                    .iter()
+                    .all(|&x| x == 0)
+            );
+        }
+        // Also exercise horizon 2 (x^4 outside table, mixed in-table/out-of-table terms).
+        let sg_prime_h2 = NumericalSemigroup::new(&[3, 4], 2, Limits::default()).expect("sg34 h2");
+        let alg_prime_h2 = SemigroupAlgebra::from_apery(
+            sg_prime_h2,
+            alg_prime.apery_relations().expect("apery").clone(),
+            Limits::default(),
+        )
+        .expect("alg34 h2");
+        let ev13_h2 = EvaluationTable::from_apery_values(
+            &alg_prime_h2,
+            &xs13,
+            &[p1.as_slice(), p2.as_slice()],
+            Limits::default(),
+        )
+        .expect("f13 h2 valid");
+        assert_eq!(ev13_h2.basis_count(), 2);
     }
 
     #[test]
