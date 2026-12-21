@@ -1,4 +1,4 @@
-//! Zero-dimensional Gröbner basis order conversion via FGLM, backed by `gfm::dense`.
+//! Zero-dimensional Gröbner basis order conversion via incremental-echelon FGLM.
 
 use alloc::collections::BTreeMap;
 use alloc::vec;
@@ -7,13 +7,12 @@ use core::cmp::Ordering;
 use core::mem::size_of;
 
 use fgf::{Elem, FieldBuffer, FieldElem};
-use gfm::dense::{Matrix, Ple, SolveScratch};
 use poly_ring::poly::{MonomialOrder, MultiIndex, Term};
 
 use super::grid::{try_push_fallible, validate_order};
-use super::groebner::{GroebnerBasis, OrderedPoly, divides};
+use super::groebner::{GroebnerBasis, OrderedPoly, ReduceScratch, divides};
 use crate::error::Error;
-use crate::geometry::{checked_add, checked_mul, try_reserve_vec};
+use crate::geometry::{checked_add, checked_mul, try_reserve_vec, try_vec_with_elem};
 use crate::params::Limits;
 
 #[derive(Clone, Copy)]
@@ -47,8 +46,120 @@ enum MulStep<F: FieldBuffer> {
     Sparse(Vec<(usize, Elem<F>)>),
 }
 
+/// Incremental forward-triangular echelon basis over `F^dim`.
+///
+/// Each inserted basis vector `v_i` (`0 <= i < rank`) produces a unit-pivot row
+/// `echelon[i]` with `echelon[i][pivots[i]] == 1` and `echelon[i][pivots[j]] == 0`
+/// for `j < i`. Triangular elimination coefficients are recorded in `elim_mat` so
+/// dependent vectors recover their exact coordinates in the original basis
+/// `{v_0, ..., v_{rank-1}}` by back-substitution without re-factoring.
+struct IncrementalEchelon<F: FieldBuffer> {
+    dim: usize,
+    rank: usize,
+    echelon: Vec<Elem<F>>,
+    elim_mat: Vec<Elem<F>>,
+    pivots: Vec<usize>,
+    inv_pivs: Vec<Elem<F>>,
+    elim_scratch: Vec<Elem<F>>,
+    sol_scratch: Vec<Elem<F>>,
+}
+
+impl<F: FieldBuffer> IncrementalEchelon<F> {
+    fn new(dim: usize) -> Result<Self, Error> {
+        let sq = checked_mul(dim, dim, "fglm echelon elements")?;
+        let tri = dim * (dim - 1) / 2;
+        Ok(Self {
+            dim,
+            rank: 0,
+            echelon: try_reserve_vec(sq, "fglm echelon rows")?,
+            elim_mat: try_reserve_vec(tri, "fglm elimination factors")?,
+            pivots: try_reserve_vec(dim, "fglm pivot columns")?,
+            inv_pivs: try_reserve_vec(dim, "fglm pivot inverses")?,
+            elim_scratch: try_vec_with_elem(Elem::<F>::ZERO, dim, "fglm elimination scratch")?,
+            sol_scratch: try_vec_with_elem(Elem::<F>::ZERO, dim, "fglm solution vector")?,
+        })
+    }
+
+    /// Reduces `vec` against the current echelon rows.
+    ///
+    /// Returns `Ok(true)` if `vec` was linearly independent (and inserts it as
+    /// basis vector `rank - 1`), or `Ok(false)` if `vec` lies in the current span
+    /// (populating `self.sol_scratch[..self.rank]` with its unique coordinates).
+    fn reduce_or_insert(&mut self, vec: &mut [Elem<F>]) -> Result<bool, Error> {
+        let dim = self.dim;
+        let k = self.rank;
+        self.elim_scratch[..k].fill(Elem::<F>::ZERO);
+
+        for i in 0..k {
+            let p = self.pivots[i];
+            let factor = vec[p];
+            if factor.is_zero() {
+                continue;
+            }
+            self.elim_scratch[i] = factor;
+            let row = &self.echelon[i * dim..(i + 1) * dim];
+            for (dst, &e) in vec.iter_mut().zip(row) {
+                if !e.is_zero() {
+                    *dst = dst.sub(factor.mul(e));
+                }
+            }
+        }
+
+        if k == dim {
+            if vec.iter().any(|x| !x.is_zero()) {
+                return Err(Error::InvalidRelation {
+                    reason: "fglm full-rank matrix unexpectedly inconsistent",
+                });
+            }
+            self.back_substitute(k);
+            return Ok(false);
+        }
+
+        let Some(pivot_col) = vec.iter().position(|x| !x.is_zero()) else {
+            self.back_substitute(k);
+            return Ok(false);
+        };
+
+        let inv = vec[pivot_col].inv();
+        for x in vec.iter_mut() {
+            if !x.is_zero() {
+                *x = x.mul(inv);
+            }
+        }
+        self.echelon.extend_from_slice(vec);
+        self.elim_mat.extend_from_slice(&self.elim_scratch[..k]);
+        self.pivots.push(pivot_col);
+        self.inv_pivs.push(inv);
+        self.rank = k + 1;
+        Ok(true)
+    }
+
+    fn back_substitute(&mut self, k: usize) {
+        self.sol_scratch[..k].fill(Elem::<F>::ZERO);
+        for i in (0..k).rev() {
+            let alpha = self.elim_scratch[i];
+            if alpha.is_zero() {
+                continue;
+            }
+            let beta = alpha.mul(self.inv_pivs[i]);
+            self.sol_scratch[i] = beta;
+            let row_start = i * (i.saturating_sub(1)) / 2;
+            let elim_row = &self.elim_mat[row_start..row_start + i];
+            for (dst, &e) in self.elim_scratch[..i].iter_mut().zip(elim_row) {
+                if !e.is_zero() {
+                    *dst = dst.sub(beta.mul(e));
+                }
+            }
+        }
+    }
+
+    fn solution(&self) -> &[Elem<F>] {
+        &self.sol_scratch[..self.rank]
+    }
+}
+
 /// Convert a zero-dimensional reduced [`GroebnerBasis`] from its source [`MonomialOrder`]
-/// to `target_order` using the FGLM algorithm over `gfm::dense::{Matrix, Ple}`.
+/// to `target_order` using the FGLM algorithm with incremental echelon reduction.
 ///
 /// # Errors
 ///
@@ -73,12 +184,12 @@ pub fn fglm_convert<F: FieldBuffer, const R: usize>(
                 coefficient: Elem::<F>::ONE,
             }],
         };
-        return GroebnerBasis::from_final_ordered(target_order, &[unit], limits);
+        return GroebnerBasis::from_final_ordered_owned(target_order, vec![unit], limits);
     }
 
     if R == 0 || *basis.order() == target_order {
         let ordered = basis.to_ordered_basis()?;
-        return GroebnerBasis::from_final_ordered(target_order, &ordered, limits);
+        return GroebnerBasis::from_final_ordered_owned(target_order, ordered, limits);
     }
 
     let src_std = basis.standard_monomials(limits)?;
@@ -102,90 +213,41 @@ pub fn fglm_convert<F: FieldBuffer, const R: usize>(
     );
 
     let mut target_staircase: Vec<MultiIndex<R>> = try_reserve_vec(dim, "fglm staircase")?;
-    let mut staircase_vecs: Vec<Vec<Elem<F>>> = try_reserve_vec(dim, "fglm staircase vectors")?;
+    let mut staircase_vecs: Vec<Elem<F>> = try_reserve_vec(mat_elems, "fglm staircase vectors")?;
     let mut target_lms: Vec<MultiIndex<R>> = Vec::new();
     let mut target_ordered: Vec<OrderedPoly<F, R>> = Vec::new();
 
-    let mut rhs = alloc_fglm_matrix(dim, 1, "fglm rhs vector")?;
-    let mut ple: Option<Ple<F>> = None;
-    let mut sol = alloc_fglm_matrix(1, 1, "fglm solution vector")?;
-    let mut scratch = SolveScratch::<F>::new();
-    let mut scratch_vec = try_reserve_vec(dim, "fglm reduction vector")?;
-    scratch_vec.resize(dim, Elem::<F>::ZERO);
+    let mut echelon = IncrementalEchelon::<F>::new(dim)?;
+    let mut scratch_vec = try_vec_with_elem(Elem::<F>::ZERO, dim, "fglm reduction vector")?;
+    let mut reduced_vec = try_vec_with_elem(Elem::<F>::ZERO, dim, "fglm echelon scratch")?;
 
     while let Some((key, origin)) = queue.pop_first() {
         let u = key.exp;
         if target_lms.iter().any(|lm| divides(lm, &u)) {
             continue;
         }
-        compute_normal_form_vec(origin, &mul_tables, &staircase_vecs, &mut scratch_vec);
+        compute_normal_form_vec(origin, dim, &mul_tables, &staircase_vecs, &mut scratch_vec);
+        reduced_vec.copy_from_slice(&scratch_vec);
 
-        let is_independent = match &ple {
-            None => true,
-            Some(ple_ref) => {
-                for (row, &val) in scratch_vec.iter().enumerate() {
-                    rhs.set(row, 0, val);
-                }
-                if staircase_vecs.len() == dim {
-                    ple_ref
-                        .solve_into(&rhs, &mut sol, &mut scratch)
-                        .map_err(|_| Error::InvalidRelation {
-                            reason: "fglm full-rank matrix unexpectedly inconsistent",
-                        })?;
-                    false
-                } else {
-                    ple_ref.solve_into(&rhs, &mut sol, &mut scratch).is_err()
-                }
-            }
-        };
-
-        if is_independent {
+        if echelon.reduce_or_insert(&mut reduced_vec)? {
             let s_idx = target_staircase.len();
             target_staircase.push(u);
-            let mut copy = try_reserve_vec(dim, "fglm basis vector")?;
-            copy.extend_from_slice(&scratch_vec);
-            staircase_vecs.push(copy);
-
-            let (next_ple, next_sol) = decompose_staircase(dim, &staircase_vecs)?;
-            ple = Some(next_ple);
-            sol = next_sol;
+            staircase_vecs.extend_from_slice(&scratch_vec);
             enqueue_successors(u, s_idx, target_order, &target_lms, &mut queue)?;
         } else {
-            let relation = build_relation_poly(u, &target_staircase, &sol)?;
+            let relation = build_relation_poly(u, &target_staircase, echelon.solution())?;
             try_push_fallible(&mut target_lms, u, "fglm leading monomials")?;
             try_push_fallible(&mut target_ordered, relation, "fglm target basis")?;
         }
     }
 
-    GroebnerBasis::from_final_ordered(target_order, &target_ordered, limits)
-}
-
-fn alloc_fglm_matrix<F: FieldBuffer>(
-    rows: usize,
-    cols: usize,
-    resource: &'static str,
-) -> Result<Matrix<F>, Error> {
-    Matrix::<F>::zeros(rows, cols).map_err(|_| Error::GeometryOverflow { resource })
-}
-fn decompose_staircase<F: FieldBuffer>(
-    dim: usize,
-    staircase_vecs: &[Vec<Elem<F>>],
-) -> Result<(Ple<F>, Matrix<F>), Error> {
-    let cols = staircase_vecs.len();
-    let mut mat = alloc_fglm_matrix(dim, cols, "fglm basis matrix")?;
-    for (col, vec_col) in staircase_vecs.iter().enumerate() {
-        for (row, &val) in vec_col.iter().enumerate() {
-            mat.set(row, col, val);
-        }
-    }
-    let sol = alloc_fglm_matrix(cols, 1, "fglm solution vector")?;
-    Ok((Ple::decompose(mat), sol))
+    GroebnerBasis::from_final_ordered_owned(target_order, target_ordered, limits)
 }
 
 fn build_relation_poly<F: FieldBuffer, const R: usize>(
     leading: MultiIndex<R>,
     staircase: &[MultiIndex<R>],
-    sol: &Matrix<F>,
+    sol: &[Elem<F>],
 ) -> Result<OrderedPoly<F, R>, Error> {
     let mut terms = Vec::new();
     try_push_fallible(
@@ -197,7 +259,7 @@ fn build_relation_poly<F: FieldBuffer, const R: usize>(
         "fglm polynomial terms",
     )?;
     for j in (0..staircase.len()).rev() {
-        let coeff = sol.get(j, 0);
+        let coeff = sol[j];
         if !coeff.is_zero() {
             try_push_fallible(
                 &mut terms,
@@ -221,6 +283,7 @@ fn build_mul_tables<F: FieldBuffer, const R: usize>(
     let dim = src_std.len();
     let src_order = basis.order();
     let mut tables = try_reserve_vec(R, "fglm multiplication tables")?;
+    let mut scratch = ReduceScratch::new();
     let mut total_sparse_terms = 0_usize;
 
     for axis in 0..R {
@@ -236,9 +299,10 @@ fn build_mul_tables<F: FieldBuffer, const R: usize>(
             if let Ok(idx) = src_std.binary_search_by(|probe| src_order.compare(probe, &shifted)) {
                 table.push(MulStep::Basis(idx));
             } else {
-                let rem = basis.reduce_monomial_with_ordered(&shifted, ordered_src)?;
-                let mut sparse = try_reserve_vec(rem.terms.len(), "fglm sparse multiplication")?;
-                for term in &rem.terms {
+                let rem_terms =
+                    basis.reduce_monomial_with_scratch(&shifted, ordered_src, &mut scratch)?;
+                let mut sparse = try_reserve_vec(rem_terms.len(), "fglm sparse multiplication")?;
+                for term in rem_terms {
                     let idx = src_std
                         .binary_search_by(|probe| src_order.compare(probe, &term.exponents))
                         .map_err(|_| Error::InvalidRelation {
@@ -266,8 +330,9 @@ fn build_mul_tables<F: FieldBuffer, const R: usize>(
 
 fn compute_normal_form_vec<F: FieldBuffer>(
     origin: Option<(usize, usize)>,
+    dim: usize,
     mul_tables: &[Vec<MulStep<F>>],
-    staircase_vecs: &[Vec<Elem<F>>],
+    staircase_vecs: &[Elem<F>],
     out: &mut [Elem<F>],
 ) {
     out.fill(Elem::<F>::ZERO);
@@ -276,7 +341,7 @@ fn compute_normal_form_vec<F: FieldBuffer>(
         out[0] = Elem::<F>::ONE;
         return;
     };
-    let parent = &staircase_vecs[s_idx];
+    let parent = &staircase_vecs[s_idx * dim..(s_idx + 1) * dim];
     let table = &mul_tables[axis];
     for (col, &coeff) in parent.iter().enumerate() {
         if coeff.is_zero() {
@@ -503,5 +568,46 @@ mod tests {
             GroebnerBasis::from_generators(MonomialOrder::Lex, &[p0, p1], limits).expect("direct");
         assert_eq!(gb_lex, gb_lex_direct);
         assert_eq!(gb_lex.standard_monomials(limits).expect("std").len(), 16);
+    }
+
+    #[test]
+    fn fglm_dim1_and_higher_dim_differential_match_direct_buchberger() {
+        let limits = Limits::default();
+
+        // dim = 1 trivial quotient <x, y>.
+        let x = poly::<F7, 2>(&[([1, 0], f7(1))]);
+        let y = poly::<F7, 2>(&[([0, 1], f7(1))]);
+        let gb_dim1 = GroebnerBasis::from_generators(MonomialOrder::GradedLex, &[x, y], limits)
+            .expect("dim1");
+        let conv_dim1 = fglm_convert(&gb_dim1, MonomialOrder::Lex, limits).expect("conv dim1");
+        assert_eq!(conv_dim1.standard_monomials(limits).expect("std").len(), 1);
+        assert_eq!(conv_dim1.leading_monomials(), gb_dim1.leading_monomials());
+
+        // dim = 20 non-trivial ideal over GF(256):
+        // x^5 + a*y^2 + x + 1, y^4 + a^2*x + y + a.
+        let one = Elem::<Gf256>::ONE;
+        let a = Elem::<Gf256>::from_raw(2);
+        let a2 = a.mul(a);
+        let p0 = poly::<Gf256, 2>(&[([5, 0], one), ([0, 2], a), ([1, 0], one), ([0, 0], one)]);
+        let p1 = poly::<Gf256, 2>(&[([0, 4], one), ([1, 0], a2), ([0, 1], one), ([0, 0], a)]);
+        let gb_w = GroebnerBasis::from_generators(
+            MonomialOrder::Weighted([4, 5]),
+            &[p0.clone(), p1.clone()],
+            limits,
+        )
+        .expect("dim20 w");
+        assert_eq!(gb_w.standard_monomials(limits).expect("std").len(), 20);
+        let gb_grlex = fglm_convert(&gb_w, MonomialOrder::GradedLex, limits).expect("dim20 grlex");
+        let gb_lex = fglm_convert(&gb_grlex, MonomialOrder::Lex, limits).expect("dim20 lex");
+        let gb_lex_direct =
+            GroebnerBasis::from_generators(MonomialOrder::Lex, &[p0, p1], limits).expect("direct");
+        assert_eq!(gb_lex, gb_lex_direct);
+        for g in gb_lex.basis() {
+            assert!(gb_w.reduce(g).expect("red").is_zero());
+        }
+        assert_eq!(
+            fglm_convert(&gb_lex, MonomialOrder::Weighted([4, 5]), limits).expect("roundtrip"),
+            gb_w
+        );
     }
 }
