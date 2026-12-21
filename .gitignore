@@ -5,3 +5,5 @@
 *.profraw
 *.profdata
 coverage-*
+__pycache__/
+*.pyc
